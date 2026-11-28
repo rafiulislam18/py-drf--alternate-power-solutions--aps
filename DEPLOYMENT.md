@@ -3,7 +3,7 @@
 Server: Hostinger VPS `srv934843` (Ubuntu 24.04)
 Backend path: `/root/aps_web/backend`
 Everything runs as **root**.
-
+.
 ---
 
 ## 1. Services
