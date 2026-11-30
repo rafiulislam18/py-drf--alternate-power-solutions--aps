@@ -52,6 +52,8 @@ def send_low_gas_push(device_id, site_name, pct, critical=False, est_days=None):
         'tag': f'gg-site-{device.pk}',
         'url': f'/gas-guard/dashboard/sites/{device.pk}',
     }
+    if critical:
+        payload['require_interaction'] = True  # stays on screen until tapped or dismissed
     counts = deliver(subs, payload)
     logger.info(f'{"Gas almost empty" if critical else "Low-gas"} push for {site_name} at {pct}%: {counts}')
     return counts

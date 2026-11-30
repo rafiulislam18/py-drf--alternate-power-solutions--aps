@@ -188,6 +188,7 @@ def almost_empty(site, pct, days):
         'body': f'{pct}% left (~{days} days)',
         'tag': f'gg-site-{site.pk}',  # same as the 30% one: replaces it on the device
         'url': f'/gas-guard/dashboard/sites/{site.pk}',
+        'require_interaction': True,
     }
 
 
