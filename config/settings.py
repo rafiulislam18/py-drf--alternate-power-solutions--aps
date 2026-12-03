@@ -169,6 +169,7 @@ INSTALLED_APPS = [
     'apps.records',
     'apps.jobs',
     'apps.tools',
+    'apps.subscription_admin',
     'apps.push',  # web push notifications (APS dashboard + Gas Guard)
 
     # ── Gas Guard apps (see the "GAS GUARD ONLY" settings block below) ──

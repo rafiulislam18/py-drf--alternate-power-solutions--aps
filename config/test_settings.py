@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'apps.records',
     'apps.jobs',
     'apps.tools',
+    'apps.subscription_admin',
     'apps.push',
     'tests.records.testapp',  # test-only trashable models
 

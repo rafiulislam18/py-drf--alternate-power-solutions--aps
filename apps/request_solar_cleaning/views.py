@@ -14,6 +14,9 @@ from django.views.decorators.csrf import csrf_exempt
 from django.http import HttpResponse, JsonResponse
 from django.conf import settings
 from collections import OrderedDict
+from apps.records.archive import meets_auto_rule
+from apps.subscription_admin import events as subscription_events
+
 from .models import Client, Payment, Subscription
 from .serializers import CreateCheckoutSessionSerializer
 import logging
@@ -317,6 +320,9 @@ def payfast_notify(request):
             if not _record_payment(subscription, post_data):
                 return HttpResponse(status=200)
 
+            # For the staff dashboard's history + auto-archive (unarchived if it was cancelled).
+            was_cancelled = meets_auto_rule(subscription)
+
             # Payment successful
             subscription.is_active = True
             subscription.payfast_token = token  # Store token for subscription management
@@ -327,6 +333,8 @@ def payfast_notify(request):
                 subscription.subscription_length += 1
             
             subscription.save()
+            subscription_events.payment_received(
+                subscription, was_cancelled, post_data.get('amount_gross', ''))
 
             # Send notification email to self
             html_message = f"""
@@ -383,8 +391,10 @@ def payfast_notify(request):
             
         elif payment_status == 'CANCELLED':
             # Subscription cancelled
+            was_cancelled = meets_auto_rule(subscription)
             subscription.is_active = False
             subscription.save()
+            subscription_events.cancelled(subscription, was_cancelled, summary='Cancelled at PayFast')
             logger.info(f"Subscription {subscription_id} cancelled")
             
         elif payment_status == 'FAILED':

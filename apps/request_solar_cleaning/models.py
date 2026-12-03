@@ -1,5 +1,7 @@
 from django.db import models
 
+from apps.subscription_admin.models import StaffSubscription
+
 
 class Client(models.Model):
     name = models.CharField(max_length=255)
@@ -13,7 +15,11 @@ class Client(models.Model):
         return f"{self.name}"
 
 
-class Subscription(models.Model):
+class Subscription(StaffSubscription):
+    # Staff dashboard: Sales → Subscriptions (apps.subscription_admin).
+    plan_key = 'maintenance'
+    plan_label = 'Solar & Inverter Maintenance Plan'
+
     client = models.ForeignKey(Client, on_delete=models.SET_NULL, blank=True, null=True, related_name='subscriptions')
     inverter_type = models.CharField(max_length=255, blank=True, null=True)
     inverter_size = models.CharField(max_length=255, blank=True, null=True)
@@ -33,8 +39,8 @@ class Subscription(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
     last_payment_date = models.DateTimeField(blank=True, null=True)
 
-    def __str__(self):
-        return f"{self.address}"
+    class Meta:
+        verbose_name = 'maintenance subscription'
 
 
 class Payment(models.Model):

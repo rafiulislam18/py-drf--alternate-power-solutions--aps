@@ -205,7 +205,8 @@ class TestSubscriptionModel:
             address='456 Oak Ave'
         )
         
-        assert str(subscription) == '456 Oak Ave'
+        # The client's name and the Operations sheet key (shown in the audit history).
+        assert str(subscription) == f'{client.name} (monitoring:{subscription.pk})'
     
     def test_client_delete_cascades_to_subscriptions(self, client):
         """Test that deleting a client sets subscriptions to null."""

@@ -110,7 +110,8 @@ class TestSubscription:
             client=client,
             address='456 Oak Road'
         )
-        assert str(subscription) == '456 Oak Road'
+        # The client's name and the Operations sheet key (shown in the audit history).
+        assert str(subscription) == f'{client.name} (maintenance:{subscription.pk})'
     
     def test_subscription_default_is_active(self, client):
         """Test default is_active value is False."""

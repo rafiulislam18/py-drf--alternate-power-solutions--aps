@@ -46,7 +46,7 @@ class SubscriptionAdmin(admin.ModelAdmin):
         ('Subscription Details', {
             'fields': (
                 'id', 'client', 'inverter_type', 'address',
-                'subscription_length', 'call_out_balance', 'is_active'
+                'subscription_length', 'call_out_balance', 'is_active', 'staff_comments'
             ),
         }),
         ('PayFast Info', {

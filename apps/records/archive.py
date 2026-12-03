@@ -1,5 +1,6 @@
 """
-Archive, shared by jobs, quote requests, solar estimates and tickets.
+Archive, shared by jobs, quote requests, solar estimates, tickets, tool bookings
+and website subscriptions.
 
 Archived = finished, kept forever, hidden from the everyday lists. It's not
 the trash: nothing archived is ever deleted, and it can always be unarchived.
@@ -11,7 +12,8 @@ Lists (``filter_archived``):
     ?include_archived=1  both (search "Include archived")
 
 Auto rules (``apply_auto_archive``, called by a type's dashboard API views,
-never by imports or management commands):
+never by imports or management commands; subscriptions: by the PayFast
+notifications and the customer's cancel, ``apps.subscription_admin.events``):
 - An item is archived automatically only when a save takes it INTO its rule
   (``auto_archive_note`` was None before the save and isn't after). Saves
   that leave the rule's fields alone, comments and chat messages never archive.

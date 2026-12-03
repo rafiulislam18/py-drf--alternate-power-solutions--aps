@@ -45,13 +45,14 @@ What goes to the trash today: jobs, tools, tool bookings, solar reports, solar e
 | Brought back by | **Unarchive**, any time | Restore (only your own, unless superuser) |
 | Still opens, can be commented on / chatted in | Yes | No |
 
-What can be archived: **jobs, quote requests (general, solar and container), solar estimates, tickets and tool bookings.** Each list shows active items by default, with an **Active | Archived** switch and an **Include archived** search option.
+What can be archived: **jobs, quote requests (general, solar and container), solar estimates, tickets, tool bookings and website subscriptions (both plans).** Each list shows active items by default, with an **Active | Archived** switch and an **Include archived** search option.
 
 **Automatic archiving** happens in the same save that finishes the item, and the dashboard shows a notice with **Undo**:
 
 - **Jobs:** status Done or Invoiced **and** payment Paid or Write-off. "No charge" jobs are never archived automatically. Nor are COC jobs (waiting for the certificate), even when paid: staff set Done once the COC is issued, and changing an automatically archived job to COC brings it back.
 - **Tickets:** status Completed or Cancelled.
 - **Tool bookings:** every tool returned (a partial return doesn't). The checks may still be waiting: those returns stay in **Waiting for check** although the booking is archived. By hand, only a booking with every tool back can be archived.
+- **Subscriptions:** cancelled, i.e. inactive after being paid at least once (PayFast's cancel notification, or the customer cancelling in the client dashboard / on "Manage your subscriptions"). This is the one rule that runs outside the dashboard: it follows PayFast and the customer, and the system archives it (never in the customer's name). A **new payment** brings an automatically archived subscription back to Active. Staff can't cancel a subscription anywhere in the dashboard; only the customer can.
 - **Quote requests and solar estimates:** never automatically, only by hand.
 
 The edge cases:
@@ -60,11 +61,11 @@ The edge cases:
 - An item **archived automatically** that is changed so it no longer meets the rule (payment back to Unpaid, a ticket reopened) **comes back to Active** in that same save, with its own history entry.
 - An item **archived by hand** stays archived whatever is changed.
 - An item someone **unarchived** (by hand or with Undo) while it still meets the rule stays active. It is archived again only if it leaves the rule and meets it again (e.g. Unpaid, then Paid again).
-- Imports (the Operations sheet), the WhatsApp jobs and management commands never archive automatically.
+- Imports (the Operations sheet), the WhatsApp jobs and management commands never archive automatically (subscriptions: only PayFast and the customer's cancel do).
 - Deleting an archived job or estimate puts it in the trash as usual; restoring it keeps it archived.
-- Items finished **before** the archive existed are archived once with `python manage.py archive_finished` (`--dry-run` counts first). It skips anything someone has unarchived.
+- Items finished **before** the archive existed are archived once with `python manage.py archive_finished` (`--dry-run` counts first; `--subscriptions` for the cancelled subscriptions only). It skips anything someone has unarchived.
 
-**Permissions:** archiving and unarchiving by hand (one item or several at once) needs `jobs.archive`, `tickets.archive`, `quotes.archive`, `estimates.archive` or `tools.archive`. They are **off by default** for new staff. When they were added, staff who could already edit that section got them (for quote requests: who could view them). Automatic archiving needs no permission: it follows from an edit the person was allowed to make. **Clients** see their own archived tickets (when, and why if automatic, but not who) and can't archive or unarchive.
+**Permissions:** archiving and unarchiving by hand (one item or several at once) needs `jobs.archive`, `tickets.archive`, `quotes.archive`, `estimates.archive`, `tools.archive` or `subscriptions.archive`. They are **off by default** for new staff. When they were added, staff who could already edit that section got them (for quote requests: who could view them). Automatic archiving needs no permission: it follows from an edit the person was allowed to make. **Clients** see their own archived tickets (when, and why if automatic, but not who) and can't archive or unarchive.
 
 **History:** archiving and unarchiving are recorded as their own "Archived" / "Unarchived" entries ("Archived automatically: invoiced and paid"), never as field changes.
 
@@ -86,6 +87,7 @@ There are two pages (sidebar sub-menu):
 
 - **View the full audit history** is **off by default**. A superuser ticks it per person on **Administration → Staff accounts**.
 - A **tool's** own history also shows the bookings it was in (booked out, returned, checked), so those aren't written twice.
+- A **subscription's** history has its PayFast payments ("Payment received", with the free call-outs earned at every 12 months), cancels (at PayFast, or by the customer in their own name), staff edits of the comments and call-out balance, and each **Call-out used** with the job or ticket it was for. Staff edits never change the subscription's "last updated" date: that stays the last PayFast change.
 - **Audit history can never be edited or deleted** — not by staff, not by superusers, not in the Django admin. The database itself refuses changes (PostgreSQL trigger).
 - The only exception is local demo data: `python manage.py seed_audit_demo --clear` removes rows it added itself, and only runs when `DEBUG=True`.
 

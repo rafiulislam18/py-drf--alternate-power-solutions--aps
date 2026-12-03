@@ -1,5 +1,7 @@
 from django.db import models
 
+from apps.subscription_admin.models import StaffSubscription
+
 
 class Client(models.Model):
     name = models.CharField(max_length=255)
@@ -13,7 +15,12 @@ class Client(models.Model):
         return f"{self.name}"
 
 
-class Subscription(models.Model):
+class Subscription(StaffSubscription):
+    # Staff dashboard: Sales → Subscriptions (apps.subscription_admin).
+    plan_key = 'monitoring'
+    plan_label = 'Inverter & Battery Monitoring Plan'
+    has_callouts = True
+
     client = models.ForeignKey(Client, on_delete=models.SET_NULL, blank=True, null=True, related_name='subscriptions')
     inverter_type = models.CharField(max_length=255, blank=True, null=True)
     address = models.CharField(max_length=510, blank=True, null=True)
@@ -25,15 +32,17 @@ class Subscription(models.Model):
     # Keep these existing fields
     is_active = models.BooleanField(default=False)
     subscription_length = models.IntegerField(default=0)  # Number of months
-    call_out_balance = models.IntegerField(default=0)
+    # Free electrical call-outs owed: set to 2 at every 12 paid months (no
+    # carry-over); staff lower it when one is used (Subscriptions page).
+    call_out_balance = models.IntegerField('call-out balance', default=0)
     
     # Timestamps
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     last_payment_date = models.DateTimeField(blank=True, null=True)
 
-    def __str__(self):
-        return f"{self.address}"
+    class Meta:
+        verbose_name = 'monitoring subscription'
 
 
 class Payment(models.Model):

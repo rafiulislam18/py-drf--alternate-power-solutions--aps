@@ -204,5 +204,5 @@ def cancel(request):
     except PortalTokenError as e:
         return Response({'detail': str(e)}, status=status.HTTP_401_UNAUTHORIZED)
 
-    code, detail = cancel_for_email(email, request.data.get('ref'), source='Portal')
+    code, detail = cancel_for_email(email, request.data.get('ref'), source='Manage your subscriptions page')
     return Response({'detail': detail}, status=code)

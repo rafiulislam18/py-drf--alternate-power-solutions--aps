@@ -5,6 +5,10 @@ Shared by the public Manage-Subscriptions portal (``views.cancel``) and the
 client portal's Subscriptions page (``apps.client_portal``), so both cancel
 identically: an ownership re-check, then the real PayFast cancel, then the
 local deactivation. Callers only differ in how they proved the email.
+
+The cancel lands in the subscription's history (staff dashboard), in the
+customer's name when they're signed in to the client dashboard, and archives
+it automatically (``apps.subscription_admin.events``).
 """
 
 import logging
@@ -13,15 +17,19 @@ from django.core.signing import BadSignature
 from django.db import transaction
 from rest_framework import status
 
+from apps.records.archive import meets_auto_rule
+from apps.subscription_admin import events
+
 from .payfast import cancel_payfast_subscription
 from .providers import get_owned_subscription
 
 logger = logging.getLogger('apps.subscription_portal')
 
 
-def cancel_for_email(email, ref, source='portal'):
+def cancel_for_email(email, ref, source='portal', user=None):
     """
-    Cancel the subscription behind ``ref`` if ``email`` owns it.
+    Cancel the subscription behind ``ref`` if ``email`` owns it. ``user`` is the
+    signed-in client account, if any (the history's "who").
 
     Returns ``(http_status, detail)`` for the caller to send back. Access is
     kept until the paid period ends — we only set ``is_active`` False.
@@ -53,8 +61,10 @@ def cancel_for_email(email, ref, source='portal'):
         )
 
     with transaction.atomic():
+        met_before = meets_auto_rule(sub)
         sub.is_active = False
         sub.save(update_fields=['is_active', 'updated_at'])
+        events.cancelled(sub, met_before, user, summary=f'Cancelled by the customer ({source})')
 
     logger.info(f'{source} cancel: {email} cancelled {ref}')
     return (

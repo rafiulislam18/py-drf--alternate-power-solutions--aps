@@ -38,7 +38,6 @@ from rest_framework.response import Response
 from apps.core.models import ClientProfile
 from apps.core.permissions import IsDashboardClient
 from apps.records import archive, audit
-from apps.records.models import Target
 from apps.services_and_projects.models import Service
 from apps.solar_dashboard.models import Site
 from apps.subscription_portal.cancellation import cancel_for_email
@@ -286,9 +285,8 @@ class SubscriptionCancelView(_ClientView, generics.GenericAPIView):
                             status=status.HTTP_403_FORBIDDEN)
         ref = _body(request).get('ref')
         ref = ref if isinstance(ref, str) else None  # missing / non-string → the "required" 400
-        code, detail = cancel_for_email(email, ref, source='Client dashboard')
-        if 200 <= code < 300:
-            audit.log(request.user, 'cancelled', Target('subscription', ref, ref), section='', summary=detail)
+        # Logged in the subscription's own history, in this client's name.
+        code, detail = cancel_for_email(email, ref, source='client dashboard', user=request.user)
         return Response({'detail': detail}, status=code)
 
 
