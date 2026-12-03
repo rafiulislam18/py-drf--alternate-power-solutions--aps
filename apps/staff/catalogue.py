@@ -58,6 +58,13 @@ SECTIONS = [
                   ('settings', 'Edit prices & settings')],
     },
     {
+        'key': 'subscriptions', 'label': 'Subscriptions (website plans)',
+        # No cancel: only the customer cancels their own subscription.
+        'perms': [('view', 'View subscriptions & payments'),
+                  ('edit', 'Edit comments & call-out balances (incl. Use a call-out)'),
+                  ('archive', 'Archive & unarchive subscriptions')],
+    },
+    {
         'key': 'whatsapp', 'label': 'WhatsApp jobs',
         'perms': [('view', 'View messages'), ('edit', 'Mark messages as jobs / not a job'),
                   ('export', 'Turn marked messages into jobs')],

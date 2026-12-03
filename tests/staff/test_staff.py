@@ -57,7 +57,7 @@ def test_only_superusers_manage_staff(boss_api, client_and_site):
     res = boss_api.get('/staff/permissions/')
     assert res.status_code == 200
     keys = [s['key'] for s in res.data['sections']]
-    assert keys == ['jobs', 'tools', 'reports', 'clients', 'tickets', 'quotes', 'estimates', 'whatsapp', 'services', 'projects', 'blogs',
+    assert keys == ['jobs', 'tools', 'reports', 'clients', 'tickets', 'quotes', 'estimates', 'subscriptions', 'whatsapp', 'services', 'projects', 'blogs',
                     'trash', 'audit']
     tickets = next(s for s in res.data['sections'] if s['key'] == 'tickets')
     assert [p['action'] for p in tickets['perms']] == ['view', 'create', 'edit', 'assign', 'archive', 'chat_view', 'chat_send']
@@ -302,3 +302,22 @@ def test_existing_staff_get_the_new_tools_view_permission():
     migration.grant(django_apps, None)
     migration.grant(django_apps, None)  # safe to run twice
     assert StaffAccess.objects.get(user=old).permissions == ['jobs.view', 'tools.view']
+
+
+def test_existing_sales_staff_get_the_new_subscriptions_view_permission():
+    """Migration 0007: subscriptions.view goes to existing staff who can view quote requests."""
+    import importlib
+    migration = importlib.import_module('apps.staff.migrations.0007_subscriptions_view_for_existing_staff')
+    sales = make_staff('sales', perms=['quotes.view', 'quotes.archive'])
+    tech = make_staff('tech', perms=['jobs.view'])
+    from django.apps import apps as django_apps
+    migration.grant(django_apps, None)
+    migration.grant(django_apps, None)  # safe to run twice
+    assert StaffAccess.objects.get(user=sales).permissions == ['quotes.view', 'quotes.archive', 'subscriptions.view']
+    assert StaffAccess.objects.get(user=tech).permissions == ['jobs.view']
+
+
+def test_new_staff_get_subscriptions_view_by_default():
+    from apps.staff.catalogue import DEFAULT_PERMS
+    assert 'subscriptions.view' in DEFAULT_PERMS
+    assert 'subscriptions.edit' not in DEFAULT_PERMS and 'subscriptions.archive' not in DEFAULT_PERMS

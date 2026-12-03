@@ -57,6 +57,7 @@ urlpatterns = [
     path('request-solar-cleaning/', include('apps.request_solar_cleaning.urls')),
     path('subscription/', include('apps.subscription.urls')),
     path('subscription-portal/', include('apps.subscription_portal.urls')),
+    path('subscriptions/', include('apps.subscription_admin.urls')),
     path('services-projects/', include('apps.services_and_projects.urls')),
     path('dashboard/', include('apps.solar_dashboard.urls')),
     path('accounts/', include('apps.accounts.urls')),
