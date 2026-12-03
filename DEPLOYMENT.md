@@ -221,7 +221,25 @@ The frontend build with the Notifications settings must be deployed first. Notif
 
 ---
 
-## 5. Troubleshooting
+## 5. One-time setup: Subscriptions page (Sales → Subscriptions)
+
+`migrate` (in the deploy) adds the archive + comments fields to both subscription tables and gives `subscriptions.view` to staff who can view quote requests. Then, once, on the server:
+
+```bash
+# 1. Archive the subscriptions already cancelled (count first)
+python manage.py archive_finished --subscriptions --dry-run
+python manage.py archive_finished --subscriptions
+
+# 2. Copy the sheet's Comments: download the APS Operations sheet as .xlsx, upload it, then
+python manage.py import_subscription_comments "APS Operations.xlsx" --dry-run
+python manage.py import_subscription_comments "APS Operations.xlsx"
+```
+
+The import only fills empty dashboard comments; differences are listed for checking by hand. Run it again just before switching the sheet off. The 01:00 sheet sync keeps running until then.
+
+---
+
+## 6. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
