@@ -6,7 +6,8 @@ Operations spreadsheet (Apps Script: 00_Config, 03_Escalations, 07_Triggers_Menu
   trash stays taken, so a restore never clashes and numbers are never reused.
 - Status rules from the sheet: DONE / INVOICED stamps today's completion date
   (only if it's empty, so DONE → INVOICED keeps the first date); any other
-  status clears it and the unpaid-alert record.
+  status clears it and the unpaid-alert record, except COC (the work is done,
+  only the Certificate of Compliance is still to come), which leaves both alone.
 - ``last_updated`` moves on ANY change to the job (a field, the assigned
   staff, a new or edited comment) — not on a save that changed nothing.
 - Rows are coloured by days since ``last_updated`` while a job is live
@@ -16,6 +17,7 @@ Operations spreadsheet (Apps Script: 00_Config, 03_Escalations, 07_Triggers_Menu
   switched off on the dashboard, never deleted (jobs keep pointing at them).
 - Archive (``ArchivableModel``): a job is archived automatically when a
   dashboard save makes it done / invoiced AND Paid or Write-off ("No charge" jobs aren't).
+  COC jobs never are, even when paid: staff set Done once the COC is issued.
   Rules in ``apps.records.archive``.
 """
 
@@ -52,6 +54,8 @@ class Job(TrashableModel, ArchivableModel):
         IN_PROGRESS = 'in_progress', 'In progress'
         DONE = 'done', 'Done'
         INVOICED = 'invoiced', 'Invoiced'
+        # Waiting for the Certificate of Compliance to be issued; then staff set Done (and "COC issued").
+        COC = 'coc', 'COC'
         ON_HOLD = 'on_hold', 'On hold'
         NOT_ACCEPTED = 'not_accepted', 'Not accepted'
         CANCELLED = 'cancelled', 'Cancelled'

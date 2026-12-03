@@ -138,8 +138,9 @@ def _names(users):
 
 def apply_status_rules(job, old_status, completion_given):
     """The sheet's status rules: finishing stamps the completion date (if empty),
-    reopening clears it and the unpaid-alert record."""
-    if job.status == old_status:
+    reopening clears it and the unpaid-alert record. COC (waiting for the
+    certificate) leaves both as they are: the work itself is done."""
+    if job.status == old_status or job.status == Job.Status.COC:
         return
     if job.status in Job.FINISHED:
         if not job.completion_date:

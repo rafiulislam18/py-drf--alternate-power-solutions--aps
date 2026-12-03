@@ -63,9 +63,9 @@ JOBS = [
     ('Bayside Storage (Pty) Ltd', 'DB board upgrade and surge protection', 'Electrical', S.DONE, P.DEPOSIT,
      ['brian'], 30, 9, {'call': 30, 'assess': 28, 'sched': 11, 'time': '07h30', 'invoice': 'INV-02417'},
      [('brian', 11, 'New board fitted, surge arrestors on both phases.'), (OFFICE, 9, 'Deposit received, balance due.')]),
-    ('Sea Point Medical Rooms', 'COC for sale of property', "COC's", S.INVOICED, P.PAID, ['gerswin'], 29, 18,
-     {'call': 29, 'sched': 24, 'coc': 22, 'invoice': 'INV-02405'},
-     [('gerswin', 24, 'Two faults fixed (no earth on 2 plugs) then COC issued.')]),
+    ('Sea Point Medical Rooms', 'COC for sale of property', "COC's", S.COC, P.PAID, ['gerswin'], 29, 18,
+     {'call': 29, 'sched': 24, 'invoice': 'INV-02405'},
+     [('gerswin', 24, 'Two faults fixed (no earth on 2 plugs). COC to be issued.')]),
     ('Ayesha Khan – Lansdowne', 'Inverter beeping, battery not charging past 60%', 'Fault finding', S.INVOICED, P.PAID,
      ['mahdee'], 27, 20, {'call': 27, 'sched': 26, 'time': '14h00', 'invoice': 'NO CHARGE'},
      [('mahdee', 26, 'Firmware update + BMS settings. Under warranty, no charge.')]),
@@ -169,7 +169,7 @@ class Command(BaseCommand):
                 payment=payment, call_date=day('call'), assessment=day('assess'), scheduled_date=day('sched'),
                 scheduled_time=extra.get('time', ''), invoice=extra.get('invoice', ''), coc_issued=day('coc'),
                 follow_up_date=day('follow'),
-                completion_date=timezone.localdate() - timedelta(days=updated) if status in Job.FINISHED else None,
+                completion_date=timezone.localdate() - timedelta(days=updated) if status in (*Job.FINISHED, S.COC) else None,
                 created_by=office, date_added=_ago(added, 8),
             )
             if site and i in (3, len(rows) - 3):

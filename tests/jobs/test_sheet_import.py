@@ -109,6 +109,14 @@ def test_import_reads_every_quirk_of_the_sheet(tmp_path, capsys):
     assert Job.objects.count() == 5
 
 
+def test_a_coc_status_in_the_sheet_imports_as_coc(tmp_path):
+    rows = [row(id='APS-001', cat="COC's", client='Sea Point', task='COC for sale', status='COC ', pay='Paid',
+                who='Gershwin')]
+    call_command('import_jobs_sheet', make_sheet(tmp_path / 'ops.xlsx', rows))
+    job = Job.objects.get(number=1)
+    assert (job.status, job.payment) == ('coc', 'paid') and not job.is_archived and not job.comments.exists()
+
+
 def test_dry_run_keeps_nothing_and_existing_accounts_are_reused(tmp_path, capsys):
     brian = User.objects.create_user('brian.k', first_name='Brian')
     ClientProfile.objects.create(user=brian, role='admin')

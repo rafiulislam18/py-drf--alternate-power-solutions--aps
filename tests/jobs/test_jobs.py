@@ -102,6 +102,24 @@ def test_creating_a_finished_job_stamps_today(api):
     assert create(api, status='done')['completion_date'] == timezone.localdate()
 
 
+def test_coc_keeps_the_completion_date_until_the_job_is_done(api):
+    """COC = the work is done, only the certificate is still to come: nothing is stamped or cleared."""
+    job = create(api, status='invoiced', payment='unpaid')
+    url = f"{JOBS}{job['id']}/"
+    three_days_ago = timezone.localdate() - timedelta(days=3)
+    Job.objects.filter(pk=job['id']).update(completion_date=three_days_ago, unpaid_alert_at=timezone.now())
+    coc = api.patch(url, {'status': 'coc'}, format='json').data
+    assert (coc['status'], coc['status_label'], coc['completion_date']) == ('coc', 'COC', three_days_ago)
+    assert Job.objects.get(pk=job['id']).unpaid_alert_at is not None
+
+    # The COC is issued: staff fill in the date and set Done, which keeps the first completion date.
+    done = api.patch(url, {'status': 'done', 'coc_issued': str(timezone.localdate())}, format='json').data
+    assert (done['completion_date'], done['coc_issued']) == (three_days_ago, timezone.localdate())
+
+    # A job created as COC has no completion date yet.
+    assert create(api, status='coc')['completion_date'] is None
+
+
 # ── last updated ─────────────────────────────────────────────────────────────
 
 def test_any_change_moves_last_updated_but_a_save_that_changes_nothing_does_not(api, boss):
@@ -150,7 +168,7 @@ def test_list_order_filters_counts_and_search(api, boss):
 
 
 def test_status_order_is_the_same_for_tabs_selects_and_the_status_sort(api):
-    order = ['quote_sent', 'open', 'in_progress', 'done', 'invoiced', 'on_hold', 'not_accepted', 'cancelled']
+    order = ['quote_sent', 'open', 'in_progress', 'done', 'invoiced', 'coc', 'on_hold', 'not_accepted', 'cancelled']
     assert [s['value'] for s in api.get(f'{JOBS}options/').data['statuses']] == order
     for status in reversed(order):
         create(api, client_name=status, status=status)

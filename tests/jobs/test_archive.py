@@ -51,6 +51,7 @@ def test_creating_a_finished_paid_job_archives_it(api, boss):
 
 @pytest.mark.parametrize('status,payment', [
     ('done', 'no_charge'), ('done', 'unpaid'), ('invoiced', 'deposit'), ('invoiced', ''), ('in_progress', 'paid'),
+    ('coc', 'paid'), ('coc', 'write_off'),
 ])
 def test_other_combinations_are_not_archived(api, status, payment):
     job = create(api, status=status, payment=payment)
@@ -98,6 +99,32 @@ def test_reopening_brings_an_auto_archived_job_back(api):
     job = create(api, status='done', payment='paid')
     assert patch(api, job, status='in_progress')['archive_event']['note'] == 'status changed to In progress'
     assert not archived(job)
+
+
+def test_coc_jobs_wait_for_the_certificate_then_done_archives_them(api):
+    job = create(api, status='in_progress', payment='paid')
+    assert patch(api, job, status='coc')['archive_event'] is None and not archived(job)
+    assert patch(api, job, task='Certificate booked for Friday')['archive_event'] is None and not archived(job)
+    # The COC is issued: staff set Done and the normal rule applies.
+    res = patch(api, job, status='done', coc_issued='2026-12-01')
+    assert res['archive_event'] == {'action': 'archived', 'automatic': True, 'note': 'done and paid'}
+    assert archived(job)
+
+
+def test_changing_an_auto_archived_job_to_coc_brings_it_back(api):
+    job = create(api, status='invoiced', payment='paid')
+    res = patch(api, job, status='coc')
+    assert res['archive_event'] == {'action': 'unarchived', 'automatic': True, 'note': 'status changed to COC'}
+    assert not archived(job) and res['archived_at'] is None
+    assert actions(job)[-1] == ('unarchived', 'Unarchived automatically: status changed to COC')
+
+
+def test_archive_finished_leaves_coc_jobs_alone(api):
+    coc = create(api, status='coc', payment='paid')
+    done = create(api, status='done', payment='unpaid')
+    Job.objects.filter(pk=done['id']).update(payment='paid')  # finished before the archive existed
+    call_command('archive_finished', '--jobs')
+    assert not archived(coc) and archived(done)
 
 
 def test_a_job_archived_by_hand_stays_archived_when_it_leaves_the_rule(api):
