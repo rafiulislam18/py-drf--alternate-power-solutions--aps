@@ -71,9 +71,9 @@ PAGE_SIZE = 50
 STATUS_RANK = Case(*[When(status=s, then=Value(i)) for i, s in enumerate(Job.Status.values)],
                    default=Value(len(Job.Status.values)), output_field=IntegerField())
 NEWEST = [F('date_added').desc(nulls_last=True), '-last_updated', '-number']
-# Done / invoiced but not marked Paid, No charge or Write-off (unpaid, paid deposit or not set) — waiting since the
-# completion date (or the last update when there's none), like the sheet's unpaid alert.
-UNPAID = Q(status__in=Job.FINISHED) & ~Q(payment__in=Job.SETTLED)
+# Done / invoiced / COC but not marked Paid, No charge or Write-off (unpaid, paid deposit or not set) — waiting since
+# the completion date (or the last update when there's none), like the sheet's unpaid alert.
+UNPAID = Q(status__in=Job.PAYMENT_DUE) & ~Q(payment__in=Job.SETTLED)
 UNPAID_SINCE = Case(When(UNPAID, then=Coalesce('completion_date', TruncDate('last_updated'))),
                     default=None, output_field=DateField())
 # Live work nobody has been given yet.
@@ -111,8 +111,8 @@ def watch_cutoff(thresholds):
 
 
 def needs_attention(thresholds):
-    """Live jobs at "watch" or worse."""
-    return Q(status__in=Job.LIVE, last_updated__lt=watch_cutoff(thresholds))
+    """Live and COC jobs at "watch" or worse."""
+    return Q(status__in=Job.AGE_COLOURED, last_updated__lt=watch_cutoff(thresholds))
 
 
 def jobs_summary(thresholds, archived=False, user=None):
@@ -190,7 +190,7 @@ class JobListView(_JobView):
             qs = qs.filter(match).distinct()
 
         thresholds = JobSettings.load()
-        if p.get('attention'):  # live jobs at "watch" or worse
+        if p.get('attention'):  # live and COC jobs at "watch" or worse
             qs = qs.filter(needs_attention(thresholds))
         if p.get('awaiting_payment'):  # done / invoiced, not paid, no charge or write-off
             qs = qs.filter(UNPAID)

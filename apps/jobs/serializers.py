@@ -30,10 +30,10 @@ def person(user):
 
 def age_and_severity(job, thresholds, today=None):
     """(days since the last update, 0 fine / 1 watch / 2 aging / 3 critical).
-    Only live jobs (open, quote sent, in progress) get a severity."""
+    Only live jobs (open, quote sent, in progress) and COC ones get a severity."""
     today = today or timezone.localdate()
     age = (today - timezone.localtime(job.last_updated).date()).days
-    if job.status not in Job.LIVE:
+    if job.status not in Job.AGE_COLOURED:
         return age, 0
     if age >= thresholds.critical_days:
         return age, 3

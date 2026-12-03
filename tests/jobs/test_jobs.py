@@ -176,18 +176,22 @@ def test_status_order_is_the_same_for_tabs_selects_and_the_status_sort(api):
     assert [r['client_name'] for r in api.get(JOBS).data['results']] == [*order, 'none']
 
 
-def test_live_jobs_are_coloured_by_days_since_the_last_update(api):
+def test_live_and_coc_jobs_are_coloured_by_days_since_the_last_update(api):
     jobs = {name: create(api, client_name=name, status=status)
             for name, status in [('fresh', 'open'), ('watch', 'open'), ('aging', 'quote_sent'),
-                                 ('critical', 'in_progress'), ('parked', 'on_hold'), ('done', 'done')]}
-    for name, days in [('watch', 7), ('aging', 14), ('critical', 21), ('parked', 40), ('done', 40)]:
+                                 ('critical', 'in_progress'), ('parked', 'on_hold'), ('done', 'done'),
+                                 ('coc fresh', 'coc'), ('coc watch', 'coc'), ('coc aging', 'coc'),
+                                 ('coc critical', 'coc')]}
+    for name, days in [('watch', 7), ('aging', 14), ('critical', 21), ('parked', 40), ('done', 40),
+                       ('coc fresh', 6), ('coc watch', 7), ('coc aging', 14), ('coc critical', 21)]:
         age(jobs[name]['id'], days)
     rows = {r['client_name']: r for r in api.get(JOBS).data['results']}
     assert {n: rows[n]['severity'] for n in rows} == \
-        {'fresh': 0, 'watch': 1, 'aging': 2, 'critical': 3, 'parked': 0, 'done': 0}
-    assert rows['critical']['age_days'] == 21
+        {'fresh': 0, 'watch': 1, 'aging': 2, 'critical': 3, 'parked': 0, 'done': 0,
+         'coc fresh': 0, 'coc watch': 1, 'coc aging': 2, 'coc critical': 3}
+    assert rows['critical']['age_days'] == rows['coc critical']['age_days'] == 21
     attention = {r['client_name'] for r in api.get(JOBS, {'attention': 1}).data['results']}
-    assert attention == {'watch', 'aging', 'critical'}
+    assert attention == {'watch', 'aging', 'critical', 'coc watch', 'coc aging', 'coc critical'}
 
     # The thresholds are a setting (the sheet's Settings tab).
     assert api.patch(f'{JOBS}settings/', {'watch_days': 3, 'aging_days': 5, 'critical_days': 30},
@@ -366,18 +370,19 @@ def test_seed_jobs_demo_adds_and_clears(api, settings, debug):
 
 
 def test_sort_unpaid_finished_jobs_first(api):
-    """Done / invoiced but not Paid (unpaid, deposit or not set) first, longest waiting first."""
+    """Done / invoiced / COC but not Paid (unpaid, deposit or not set) first, longest waiting first."""
     open_job = create(api, client_name='Open')
     paid = create(api, client_name='Paid', status='invoiced', payment='paid')
     deposit = create(api, client_name='Deposit', status='done', payment='deposit')
     not_set = create(api, client_name='Not set', status='invoiced')
     unpaid = create(api, client_name='Unpaid', status='done', payment='unpaid')
+    coc = create(api, client_name='COC unpaid', status='coc', payment='unpaid')
     today = timezone.localdate()
-    for job, days in ((deposit, 3), (not_set, 20), (unpaid, 9)):
+    for job, days in ((deposit, 3), (not_set, 20), (unpaid, 9), (coc, 14)):
         Job.objects.filter(pk=job['id']).update(completion_date=today - timedelta(days=days))
     # The paid job is archived (done / invoiced + Paid), so include the archive.
     names = [r['client_name'] for r in api.get(JOBS, {'ordering': 'unpaid', 'include_archived': 1}).data['results']]
-    assert names == ['Not set', 'Unpaid', 'Deposit', 'Open', 'Paid']
+    assert names == ['Not set', 'COC unpaid', 'Unpaid', 'Deposit', 'Open', 'Paid']
     assert open_job and paid
 
 
@@ -441,6 +446,12 @@ def test_summary_counts_every_job_and_matches_each_filter(api, boss):
         'paid': create(api, client_name='paid', status='invoiced', payment='paid'),
         'no charge': create(api, client_name='no charge', status='done', payment='no_charge'),
         'write-off': create(api, client_name='write-off', status='invoiced', payment='write_off'),
+        # COC (waiting for the certificate): payment is due like done / invoiced, and it ages like live work.
+        'coc unpaid': create(api, client_name='coc unpaid', status='coc', payment='unpaid'),
+        'coc not set': create(api, client_name='coc not set', status='coc', assigned_to=[a.pk]),
+        'coc paid': create(api, client_name='coc paid', status='coc', payment='paid'),
+        'coc no charge': create(api, client_name='coc no charge', status='coc', payment='no_charge'),
+        'coc write-off': create(api, client_name='coc write-off', status='coc', payment='write_off'),
         'on hold': create(api, client_name='on hold', status='on_hold'),
         'visit tomorrow': create(api, client_name='visit tomorrow', scheduled_date=str(today + timedelta(days=1))),
         'trashed': create(api, client_name='trashed', scheduled_date=str(today)),
@@ -453,13 +464,16 @@ def test_summary_counts_every_job_and_matches_each_filter(api, boss):
     assert api.post(f"{JOBS}{jobs['write-off']['id']}/unarchive/").status_code == 200
     age(jobs['stale open']['id'], 10)
     age(jobs['three people']['id'], 30)
+    age(jobs['coc unpaid']['id'], 8)
+    age(jobs['coc paid']['id'], 25)
     assert api.delete(f"{JOBS}{jobs['trashed']['id']}/").status_code == 204
 
     expected = {
-        'attention': {'stale open', 'three people'},
-        'awaiting_payment': {'done unpaid', 'done not set', 'deposit'},
+        'attention': {'stale open', 'three people', 'coc unpaid', 'coc paid'},
+        'awaiting_payment': {'done unpaid', 'done not set', 'deposit', 'coc unpaid', 'coc not set'},
         'visits_today': {'visit today'},  # not 'cancelled visit' / 'not accepted visit' / 'trashed'
-        'unassigned': {'stale open', 'visit tomorrow'},  # live only: not 'on hold' / 'done not set'
+        # Live only: not 'on hold' / 'done not set' / the COC jobs.
+        'unassigned': {'stale open', 'visit tomorrow'},
     }
     res = api.get(JOBS).data
     assert res['summary'] == {k: len(v) for k, v in expected.items()}
