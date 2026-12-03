@@ -11,7 +11,7 @@ Operations spreadsheet (Apps Script: 00_Config, 03_Escalations, 07_Triggers_Menu
 - ``last_updated`` moves on ANY change to the job (a field, the assigned
   staff, a new or edited comment) — not on a save that changed nothing.
 - Rows are coloured by days since ``last_updated`` while a job is live
-  (open, quote sent, in progress) or waiting for its COC: watch / aging /
+  (open, quote sent, in progress, or waiting for its COC): watch / aging /
   critical from ``JobSettings`` (7 / 14 / 21 days by default, like the
   sheet's Settings tab).
 - Categories are an editable list (``JobCategory``): added, renamed or
@@ -77,10 +77,9 @@ class Job(TrashableModel, ArchivableModel):
     FINISHED = (Status.DONE, Status.INVOICED)
     # The work is done, so payment is due ("Awaiting payment" until it's settled).
     PAYMENT_DUE = (*FINISHED, Status.COC)
-    # Work still going on (the "Unassigned" tile).
-    LIVE = (Status.OPEN, Status.QUOTE_SENT, Status.IN_PROGRESS)
-    # Only these get the age colours ("Needs attention"); the rest are finished, parked or closed.
-    AGE_COLOURED = (*LIVE, Status.COC)
+    # Work still going on, COC included (the certificate is still to come): only these get the age colours
+    # ("Needs attention") and count as "Unassigned" with nobody on them; the rest are finished, parked or closed.
+    LIVE = (Status.OPEN, Status.QUOTE_SENT, Status.IN_PROGRESS, Status.COC)
 
     number = models.PositiveIntegerField(unique=True, editable=False)
     category = models.ForeignKey(JobCategory, on_delete=models.PROTECT, related_name='jobs')

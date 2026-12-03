@@ -472,8 +472,8 @@ def test_summary_counts_every_job_and_matches_each_filter(api, boss):
         'attention': {'stale open', 'three people', 'coc unpaid', 'coc paid'},
         'awaiting_payment': {'done unpaid', 'done not set', 'deposit', 'coc unpaid', 'coc not set'},
         'visits_today': {'visit today'},  # not 'cancelled visit' / 'not accepted visit' / 'trashed'
-        # Live only: not 'on hold' / 'done not set' / the COC jobs.
-        'unassigned': {'stale open', 'visit tomorrow'},
+        # Live (COC included) with nobody on it: not 'on hold' / 'done not set' / 'coc not set' (Anna has it).
+        'unassigned': {'stale open', 'visit tomorrow', 'coc unpaid', 'coc paid', 'coc no charge', 'coc write-off'},
     }
     res = api.get(JOBS).data
     assert res['summary'] == {k: len(v) for k, v in expected.items()}
@@ -490,7 +490,7 @@ def test_summary_counts_every_job_and_matches_each_filter(api, boss):
     assert filtered['count'] == 0 and filtered['summary'] == res['summary']
     # Filters combine with the rest (AND).
     both = api.get(JOBS, {'unassigned': 1, 'attention': 1}).data
-    assert [r['client_name'] for r in both['results']] == ['stale open']
+    assert [r['client_name'] for r in both['results']] == ['stale open', 'coc paid', 'coc unpaid']
     # Unknown value: no filter (all but the trashed job and the archived paid one).
     assert api.get(JOBS, {'visit': 'yesterday'}).data['count'] == len(jobs) - 2
 
@@ -507,6 +507,22 @@ def test_unassigned_has_no_duplicates_whatever_the_number_of_assignees(api, boss
     assert sorted(r['client_name'] for r in data['results']) == ['job 0', 'job 3', 'job 5']
     assert data['summary']['unassigned'] == data['count'] == len(ids) == len(set(ids)) == 3
     assert data['summary']['visits_today'] == 0
+
+
+def test_coc_jobs_with_nobody_on_them_are_unassigned(api, boss):
+    nobody = create(api, client_name='COC, nobody', status='coc', payment='paid')
+    create(api, client_name='COC, Anna', status='coc', assigned_to=[make_staff('anna').pk])
+    create(api, client_name='Done, nobody', status='done')
+
+    def unassigned():
+        data = api.get(JOBS, {'unassigned': 1}).data
+        assert data['summary']['unassigned'] == data['count']
+        return [r['client_name'] for r in data['results']]
+
+    assert unassigned() == ['COC, nobody']
+    # Someone takes it on: no longer unassigned.
+    assert api.patch(f"{JOBS}{nobody['id']}/", {'assigned_to': [boss.pk]}, format='json').status_code == 200
+    assert unassigned() == []
 
 
 def test_visits_today_uses_the_local_date(api, settings, monkeypatch):
