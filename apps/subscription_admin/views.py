@@ -17,9 +17,14 @@ the list leaves out unfinished checkouts.
 
 ``GET   staff/<plan>/<id>/`` → everything, the payments, the client's dashboard
 account (same verified email) with its tickets, and their other subscriptions.
-``PATCH staff/<plan>/<id>/`` {staff_comments, call_out_balance} (subscriptions.edit)
+``PATCH staff/<plan>/<id>/`` {staff_comments} (subscriptions.edit)
 ``POST  staff/<plan>/<id>/use-callout/`` {job: "APS-123" | ticket: "APS-1004", note}
-       → call-out balance − 1, in the history with what it was used for (subscriptions.edit)
+       → call-out balance − 1, in the history with what it was used for (subscriptions.edit);
+       the response's ``callout_use`` is what "Undo" sends back
+``POST  staff/<plan>/<id>/callout-uses/<use>/undo/`` → that call-out back (+1), once (subscriptions.edit)
+
+The call-out balance only ever changes by "Use a call-out" (−1), its Undo
+(+1) and the automatic 2 at every 12 paid months: there's no way to set it.
 ``POST  staff/<plan>/<id>/archive/`` · ``…/unarchive/`` ·
 ``POST  staff/bulk-archive/`` {ids: ["monitoring-157", …], archived} (subscriptions.archive)
 
@@ -43,16 +48,17 @@ from rest_framework.views import APIView
 from apps.client_portal.models import TICKET_NUMBER_OFFSET, Ticket
 from apps.jobs.visibility import visible_jobs
 from apps.records import archive, audit
+from apps.records.models import display_name
 from apps.request_solar_cleaning.models import Subscription as MaintenanceSubscription
 from apps.staff.access import has_perm
 from apps.staff.permissions import HasDashboardPerm
 from apps.subscription.models import Subscription as MonitoringSubscription
 
 from . import rules
+from .models import CallOutUse
 
 PAGE_SIZE = 25
 MAX_COMMENTS = 5000
-MAX_CALLOUTS = 20
 MAX_NOTE = 500
 
 PLANS = {m.plan_key: m for m in (MonitoringSubscription, MaintenanceSubscription)}
@@ -299,6 +305,30 @@ def _others(sub, now):
     return out
 
 
+def _callout_uses(sub):
+    """Every call-out used (newest first), with whether it can still be undone."""
+    if not sub.has_callouts:
+        return []
+    out = []
+    uses = CallOutUse.objects.filter(plan=sub.plan_key, subscription_id=sub.pk).select_related('used_by', 'undone_by')
+    for use in uses:
+        blocked = use.undo_blocked_reason(sub)
+        out.append({
+            'id': use.pk,
+            # The "Call-out used" entry in the History tab, which gets the Undo button.
+            'audit_entry_id': use.audit_entry_id,
+            'used_for': use.used_for,
+            'note': use.note,
+            'used_at': use.used_at,
+            'used_by': display_name(use.used_by) if use.used_by else '',
+            'undone_at': use.undone_at,
+            'undone_by': display_name(use.undone_by) if use.undone_by else '',
+            'can_undo': not blocked,
+            'undo_blocked': '' if use.undone_at else blocked,
+        })
+    return out
+
+
 def detail(sub, user):
     now = timezone.now()
     account = client_account(sub)
@@ -312,6 +342,7 @@ def detail(sub, user):
         # None = not allowed to see tickets (no tickets.view); [] = none.
         'tickets': (_tickets(account) if account else []) if sees_tickets else None,
         'other_subscriptions': _others(sub, now),
+        'callout_uses': _callout_uses(sub),
         # For the History tab: GET /records/history/<history_type>/<id>/
         'history_type': type(sub)._meta.label_lower,
     }
@@ -342,15 +373,10 @@ class StaffSubscriptionDetailView(APIView):
             sub.staff_comments = comments
             fields.append('staff_comments')
         if 'call_out_balance' in data:
-            if not sub.has_callouts:
-                return _bad('call_out_balance', f'The {sub.plan_label} has no call-outs.')
-            value = data['call_out_balance']
-            if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= MAX_CALLOUTS:
-                return _bad('call_out_balance', f'Enter a whole number from 0 to {MAX_CALLOUTS}.')
-            sub.call_out_balance = value
-            fields.append('call_out_balance')
+            return _bad('call_out_balance', 'The call-out balance can’t be set by hand: it only changes with '
+                                            '“Use a call-out” (and its Undo) and every 12 paid months.')
         if not fields:
-            return _bad('detail', 'Nothing to change: send staff_comments and/or call_out_balance.')
+            return _bad('detail', 'Nothing to change: send staff_comments.')
 
         sub.save(update_fields=fields)  # never updated_at: that's when PayFast last changed it
         audit.log_update(request.user, sub, before)
@@ -403,10 +429,44 @@ class UseCalloutView(APIView):
         old = sub.call_out_balance
         sub.call_out_balance = old - 1
         sub.save(update_fields=['call_out_balance'])
-        audit.log(request.user, 'callout_used', sub, changes={
+        entry = audit.log(request.user, 'callout_used', sub, changes={
             'call_out_balance': audit.change('Call-out balance', str(old), str(sub.call_out_balance)),
             'used_for': audit.change('Used for', '', used_for[:200]),
         }, summary=note.strip())
+        use = CallOutUse.objects.create(plan=sub.plan_key, subscription_id=sub.pk, audit_entry_id=entry.pk,
+                                        used_for=used_for[:200], note=note.strip(),
+                                        months_at_use=sub.subscription_length, used_by=request.user)
+        return Response({**detail(sub, request.user), 'callout_use': {'id': use.pk, 'used_for': use.used_for}})
+
+
+class UndoCalloutView(APIView):
+    """A call-out used by mistake: add it back (+1), once, with its own history
+    entry. Not after the balance was renewed by a later 12-month payment."""
+
+    permission_classes = [HasDashboardPerm]
+    dashboard_perms = {'POST': 'subscriptions.edit'}
+
+    @transaction.atomic
+    def post(self, request, plan, pk, use_id):
+        sub = _find(plan, pk, lock=True)
+        use = CallOutUse.objects.select_for_update().filter(pk=use_id, plan=sub.plan_key,
+                                                            subscription_id=sub.pk).first()
+        if use is None:
+            raise Http404
+        reason = use.undo_blocked_reason(sub)
+        if reason:
+            return _bad('detail', reason)
+        old = sub.call_out_balance
+        sub.call_out_balance = old + 1
+        sub.save(update_fields=['call_out_balance'])
+        use.undone_at = timezone.now()
+        use.undone_by = request.user
+        use.save(update_fields=['undone_at', 'undone_by'])
+        used_on = timezone.localtime(use.used_at).strftime('%d/%m/%Y')
+        audit.log(request.user, 'callout_undone', sub, changes={
+            'call_out_balance': audit.change('Call-out balance', str(old), str(sub.call_out_balance)),
+            'used_for': audit.change('Undone: used for', use.used_for, ''),
+        }, summary=f'Used on {used_on} by mistake: the call-out is back')
         return Response(detail(sub, request.user))
 
 

@@ -33,7 +33,7 @@ class Subscription(StaffSubscription):
     is_active = models.BooleanField(default=False)
     subscription_length = models.IntegerField(default=0)  # Number of months
     # Free electrical call-outs owed: set to 2 at every 12 paid months (no
-    # carry-over); staff lower it when one is used (Subscriptions page).
+    # carry-over); "Use a call-out" (Subscriptions page) lowers it, its Undo adds it back.
     call_out_balance = models.IntegerField('call-out balance', default=0)
     
     # Timestamps

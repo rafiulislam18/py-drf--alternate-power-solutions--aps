@@ -241,6 +241,7 @@ class AuditLog(models.Model):
         ('problem_resolved', 'Problem resolved'),
         ('payment_received', 'Payment received'),
         ('callout_used', 'Call-out used'),
+        ('callout_undone', 'Call-out use undone'),
         ('notifications_on', 'Notifications turned on'),
         ('notifications_off', 'Notifications turned off'),
     ]

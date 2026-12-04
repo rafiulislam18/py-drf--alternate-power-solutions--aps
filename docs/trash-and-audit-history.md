@@ -87,7 +87,7 @@ There are two pages (sidebar sub-menu):
 
 - **View the full audit history** is **off by default**. A superuser ticks it per person on **Administration → Staff accounts**.
 - A **tool's** own history also shows the bookings it was in (booked out, returned, checked), so those aren't written twice.
-- A **subscription's** history has its PayFast payments ("Payment received", with the free call-outs earned at every 12 months), cancels (at PayFast, or by the customer in their own name), staff edits of the comments and call-out balance, and each **Call-out used** with the job or ticket it was for. Staff edits never change the subscription's "last updated" date: that stays the last PayFast change.
+- A **subscription's** history has its PayFast payments ("Payment received", with the free call-outs earned at every 12 months), cancels (at PayFast, or by the customer in their own name), staff edits of the comments, and each **Call-out used** with the job or ticket it was for (and **Call-out use undone** when one was used by mistake: each use can be undone once, not after the call-outs were renewed at the next 12 months). Nobody can set the call-out balance by hand. Staff edits never change the subscription's "last updated" date: that stays the last PayFast change.
 - **Audit history can never be edited or deleted** — not by staff, not by superusers, not in the Django admin. The database itself refuses changes (PostgreSQL trigger).
 - The only exception is local demo data: `python manage.py seed_audit_demo --clear` removes rows it added itself, and only runs when `DEBUG=True`.
 

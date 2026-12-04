@@ -61,7 +61,7 @@ SECTIONS = [
         'key': 'subscriptions', 'label': 'Subscriptions (website plans)',
         # No cancel: only the customer cancels their own subscription.
         'perms': [('view', 'View subscriptions & payments'),
-                  ('edit', 'Edit comments & call-out balances (incl. Use a call-out)'),
+                  ('edit', 'Edit comments & use call-outs (and undo them)'),
                   ('archive', 'Archive & unarchive subscriptions')],
     },
     {
