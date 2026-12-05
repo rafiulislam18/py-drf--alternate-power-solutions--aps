@@ -115,7 +115,7 @@ class PermissionCatalogueView(_StaffAccountsView):
                                     for a, label in s['perms']]}
                          for s in catalogue.SECTIONS],
             'default': catalogue.DEFAULT_PERMS,
-            # Quick sets (Technician / Office / Manager, Read only / Everything / Nothing).
+            # Quick sets: Read only / Everything / Nothing.
             'presets': catalogue.PRESETS,
             # What the signed-in person may tick / untick on others, and whether they make Admins.
             'grantable': rules.grantable(request.user),
