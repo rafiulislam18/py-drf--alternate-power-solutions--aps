@@ -323,3 +323,30 @@ def test_new_staff_get_subscriptions_view_by_default():
     from apps.staff.catalogue import DEFAULT_PERMS
     assert 'subscriptions.view' in DEFAULT_PERMS
     assert 'subscriptions.edit' not in DEFAULT_PERMS and 'subscriptions.archive' not in DEFAULT_PERMS
+
+
+def test_quick_sets_come_from_the_catalogue(boss_api):
+    res = boss_api.get('/staff/permissions/')
+    presets = {p['id']: p for p in res.data['presets']}
+    assert list(presets) == ['technician', 'office', 'manager', 'read', 'everything', 'nothing']
+    assert {p['kind'] for p in res.data['presets']} == {'role', 'basic'}
+    for p in res.data['presets']:
+        assert p['label'] and p['note']
+        assert p['perms'] == catalogue.clean(p['perms'])   # known codes, catalogue order
+        # Never part of a quick set: ticked by hand, one person at a time.
+        assert not {'staff.view', 'staff.manage', 'trash.view_all'} & set(p['perms'])
+    assert presets['read']['perms'] == catalogue.DEFAULT_PERMS
+    assert presets['nothing']['perms'] == []
+    assert presets['everything']['perms'] == [
+        c for c in catalogue.ALL_PERMS if c not in ('staff.view', 'staff.manage', 'trash.view_all')]
+    assert 'jobs.view' not in presets['technician']['perms']   # technicians see their own jobs
+    assert not [c for c in presets['manager']['perms'] if c.endswith('.delete')]
+    office = presets['office']['perms']
+    assert set(catalogue.DEFAULT_PERMS) <= set(office)
+    assert not [c for c in office if c.endswith(('.delete', '.settings'))]
+
+
+def test_catalogue_hints():
+    for code in ('tools.check', 'tools.settings', 'jobs.settings', 'tickets.chat_send', 'estimates.settings'):
+        assert catalogue.HINTS[code]
+    assert set(catalogue.HINTS) <= set(catalogue.ALL_PERMS)

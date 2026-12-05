@@ -111,6 +111,11 @@ HINTS = {
     'jobs.view': 'Without this, they only see jobs assigned to them or created by them.',
     'trash.view_all': 'Without this, they only see the items they deleted themselves.',
     'staff.manage': 'They can only give permissions they have themselves, and only Admins can make someone an Admin.',
+    'tools.check': 'They confirm each book-out and return is complete and undamaged.',
+    'tools.settings': 'When bookings turn overdue.',
+    'jobs.settings': 'Categories and other job options.',
+    'tickets.chat_send': 'Clients see these messages.',
+    'estimates.settings': 'Changes the prices on every new proposal.',
 }
 _READ_PERMS = [code for code in ALL_PERMS if code.split('.', 1)[1] in READ_ACTIONS and code != 'staff.view']
 # Ticked for a NEW staff account ("Read only"): new staff see only their own jobs.
@@ -124,3 +129,44 @@ def clean(codes):
     """Known codes only, in catalogue order, no duplicates."""
     wanted = set(codes or [])
     return [code for code in ALL_PERMS if code in wanted]
+
+
+# ── Quick sets on the Staff accounts page ────────────────────────────────────
+# Starting points to tick from. None of them gives these: they're ticked by
+# hand, one person at a time (Admins have them anyway).
+NEVER_IN_PRESETS = ('staff.view', 'staff.manage', 'trash.view_all')
+
+_TECHNICIAN = ['jobs.comment', 'tools.view', 'tools.book', 'reports.view', 'clients.view', 'tickets.view',
+               'tickets.chat_view', 'tickets.chat_send', 'trash.view']
+_OFFICE = [*DEFAULT_PERMS,
+           'jobs.view', 'jobs.create', 'jobs.edit', 'jobs.assign', 'jobs.comment', 'jobs.archive',
+           'tools.book', 'tools.check', 'tools.archive', 'reports.create', 'reports.edit',
+           'clients.create', 'clients.edit',
+           'tickets.create', 'tickets.edit', 'tickets.assign', 'tickets.archive', 'tickets.chat_send',
+           'quotes.archive', 'estimates.create', 'estimates.edit', 'estimates.archive',
+           'subscriptions.edit', 'subscriptions.archive', 'whatsapp.edit', 'whatsapp.export']
+
+
+def _preset(key, label, kind, note, codes):
+    unknown = set(codes) - set(ALL_PERMS)
+    assert not unknown, f'Quick set {key}: unknown permission(s) {sorted(unknown)}'
+    return {'id': key, 'label': label, 'kind': kind, 'note': note,
+            'perms': [c for c in clean(codes) if c not in NEVER_IN_PRESETS]}
+
+
+# ``kind``: 'role' (a job's usual set) or 'basic' (Read only / Everything / Nothing).
+PRESETS = [
+    _preset('technician', 'Technician', 'role',
+            'Their own jobs (comments), booking tools out, reports, and client tickets with chat.', _TECHNICIAN),
+    _preset('office', 'Office', 'role',
+            'Read only, plus running jobs, tool checks, reports, client tickets, sales and WhatsApp jobs. '
+            'No deleting and no settings.', _OFFICE),
+    _preset('manager', 'Manager', 'role',
+            'Everything except deleting. Staff accounts and everyone’s deletions are ticked by hand.',
+            [c for c in ALL_PERMS if not c.endswith('.delete')]),
+    _preset('read', 'Read only', 'basic', 'Every read permission except “View jobs — see all jobs”.', DEFAULT_PERMS),
+    _preset('everything', 'Everything', 'basic',
+            'Every permission except staff accounts and everyone’s deletions, which are ticked by hand.', ALL_PERMS),
+    _preset('nothing', 'Nothing', 'basic',
+            'They can sign in and see only the jobs assigned to them or created by them.', []),
+]
