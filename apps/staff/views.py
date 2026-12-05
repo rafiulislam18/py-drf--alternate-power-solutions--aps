@@ -110,12 +110,12 @@ class PermissionCatalogueView(_StaffAccountsView):
     def get(self, request):
         return Response({
             'sections': [{'key': s['key'], 'label': s['label'],
-                          'perms': [{'code': f"{s['key']}.{a}", 'action': a, 'label': label,
+                          'perms': [{'code': f"{s['key']}.{a}", 'action': a, 'label': label, 'read': read,
                                      'hint': catalogue.HINTS.get(f"{s['key']}.{a}", '')}
-                                    for a, label in s['perms']]}
+                                    for a, label, read in catalogue.section_perms(s)]}
                          for s in catalogue.SECTIONS],
             'default': catalogue.DEFAULT_PERMS,
-            # Quick sets: Read only / Everything / Nothing.
+            # Quick sets: Read only (every READ permission) / Everything / Nothing.
             'presets': catalogue.PRESETS,
             # What the signed-in person may tick / untick on others, and whether they make Admins.
             'grantable': rules.grantable(request.user),

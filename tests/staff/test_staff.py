@@ -332,12 +332,35 @@ def test_quick_sets_come_from_the_catalogue(boss_api):
     for p in res.data['presets']:
         assert p['label'] and p['note']
         assert p['perms'] == catalogue.clean(p['perms'])   # known codes, catalogue order
-        # Never part of a quick set: ticked by hand, one person at a time.
-        assert not {'staff.view', 'staff.manage', 'trash.view_all'} & set(p['perms'])
-    assert presets['read']['perms'] == catalogue.DEFAULT_PERMS
+    # Read only: every read permission, all jobs, the audit history and the staff list included.
+    assert presets['read']['perms'] == catalogue.READ_PERMS
+    for code in ('jobs.view', 'tickets.chat_view', 'audit.view_all', 'staff.view', 'trash.view'):
+        assert code in presets['read']['perms']
+    # Restoring other people's items is an action, not reading.
+    assert 'trash.view_all' not in presets['read']['perms']
+    assert not [c for c in presets['read']['perms'] if c.split('.', 1)[1] in ('create', 'edit', 'delete', 'manage')]
+    # Everything: every permission there is.
+    assert presets['everything']['perms'] == catalogue.ALL_PERMS
+    assert {'staff.view', 'staff.manage', 'trash.view_all'} <= set(presets['everything']['perms'])
     assert presets['nothing']['perms'] == []
-    assert presets['everything']['perms'] == [
-        c for c in catalogue.ALL_PERMS if c not in ('staff.view', 'staff.manage', 'trash.view_all')]
+
+
+def test_read_permissions_are_marked_in_the_catalogue(boss_api):
+    sections = boss_api.get('/staff/permissions/').data['sections']
+    marked = [p['code'] for s in sections for p in s['perms'] if p['read']]
+    assert marked == catalogue.READ_PERMS
+    # Every view / chat_view permission is a read one, plus the full audit history.
+    expected = [c for c in catalogue.ALL_PERMS if c.split('.', 1)[1] in ('view', 'chat_view')] + ['audit.view_all']
+    assert sorted(marked) == sorted(expected)
+
+
+def test_new_account_defaults_are_not_read_only():
+    """A new account's ticks and the no-row set stay as they were; "Read only" is wider."""
+    readish = [c for c in catalogue.ALL_PERMS if c.split('.', 1)[1] in ('view', 'chat_view')]
+    assert catalogue.NO_ROW_PERMS == [c for c in readish if c != 'staff.view']
+    assert catalogue.DEFAULT_PERMS == [c for c in catalogue.NO_ROW_PERMS if c != 'jobs.view']
+    for code in ('jobs.view', 'audit.view_all', 'staff.view'):
+        assert code in catalogue.READ_PERMS and code not in catalogue.DEFAULT_PERMS
 
 
 def test_catalogue_hints():
