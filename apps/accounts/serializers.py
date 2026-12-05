@@ -7,7 +7,7 @@ from django.utils.text import slugify
 from rest_framework import serializers
 
 from apps.core.roles import get_role
-from apps.staff.access import permissions_for
+from apps.staff.access import permissions_for, role_of
 
 from .appearance import get_appearance
 from .login import identifier_taken
@@ -141,6 +141,7 @@ class AccountSerializer(serializers.Serializer):
             'pending_email': profile.pending_email if profile else '',
             'role': get_role(user),
             'is_superuser': bool(user.is_superuser and get_role(user) == 'admin'),
+            'staff_role': role_of(user),   # 'admin' / 'staff'; None for superusers and clients
             'permissions': permissions_for(user),
             'company_name': profile.company_name if profile else '',
             'phone': profile.phone if profile else '',

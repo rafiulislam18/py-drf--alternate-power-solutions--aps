@@ -10,9 +10,10 @@ Trash and audit history API (mounted at ``/records/``), staff only.
 
 Who sees what (the full rules: docs/trash-and-audit-history.md):
 - Trash (``trash.view``): staff see and restore the items they deleted
-  themselves, of the types whose ``<section>.view`` they hold. Superusers see
-  and restore everything. Nobody deletes anything for good — only the daily
-  clean-up does, after ``TRASH_RETENTION_DAYS``.
+  themselves, of the types whose ``<section>.view`` they hold. With
+  ``trash.view_all`` (Admins have it) they see and restore everyone's deletions
+  of those types; superusers see and restore everything. Nobody deletes
+  anything for good — only the daily clean-up does, after ``TRASH_RETENTION_DAYS``.
 - Audit history, both pages (staff & admin / clients): ``audit.view_all``.
   An item's own history: the item's ``<section>.view``.
 - Audit history is never edited or deleted — there is no endpoint for it.
@@ -88,9 +89,19 @@ def _section_of(model):
 
 def _can_view_type(user, model):
     # ``trash_any_staff``: every staff member may have deleted some (e.g. their own
-    # jobs without "see all jobs"); non-superusers only ever see their own deletions.
+    # jobs without "see all jobs"); see ``_trashed`` for whose deletions they see.
     return (user.is_superuser or has_perm(user, f'{model.trash_section}.view')
             or getattr(model, 'trash_any_staff', False))
+
+
+def _trashed(user, model):
+    """The trashed items of ``model`` this person sees: everyone's for superusers,
+    and for ``trash.view_all`` holders who can view the section (``trash_any_staff``
+    alone isn't enough — that only covers their own deletions); else their own."""
+    qs = model.all_objects.trashed().select_related('deleted_by')
+    if user.is_superuser or (has_perm(user, 'trash.view_all') and has_perm(user, f'{model.trash_section}.view')):
+        return qs
+    return qs.filter(deleted_by=user)
 
 
 def _person(user):
@@ -149,10 +160,7 @@ class TrashListView(_StaffView):
         for key, model in types.items():
             if wanted and key != wanted:
                 continue
-            qs = model.all_objects.trashed().select_related('deleted_by')
-            if not user.is_superuser:
-                qs = qs.filter(deleted_by=user)
-            for obj in qs:
+            for obj in _trashed(user, model):
                 name = str(obj)
                 if q and q not in name.lower():
                     continue
@@ -175,12 +183,12 @@ class TrashListView(_StaffView):
         res.data['types'] = sorted(({'key': k, 'label': type_label(m)} for k, m in types.items()),
                                    key=lambda t: t['label'])
         res.data['retention_days'] = keep
-        res.data['sees_everyone'] = user.is_superuser
+        res.data['sees_everyone'] = has_perm(user, 'trash.view_all')
         return res
 
 
 class _TrashItemView(_StaffView):
-    """One trashed item this person may see: their own deletion (superusers: anyone's)."""
+    """One trashed item this person may see: their own deletion (``trash.view_all``: anyone's)."""
 
     def get_trashed(self, request, type_key, pk):
         """(model, obj), or (None, a Response refusing it)."""
@@ -192,10 +200,7 @@ class _TrashItemView(_StaffView):
             raise Http404('Unknown item type.')
         if not _can_view_type(user, model):
             return None, _forbidden(denied_message(f'{model.trash_section}.view'))
-        qs = model.all_objects.trashed().select_related('deleted_by')
-        if not user.is_superuser:
-            qs = qs.filter(deleted_by=user)
-        obj = qs.filter(pk=pk).first()
+        obj = _trashed(user, model).filter(pk=pk).first()
         if obj is None:
             raise Http404('That item isn’t in the trash.')
         return model, obj

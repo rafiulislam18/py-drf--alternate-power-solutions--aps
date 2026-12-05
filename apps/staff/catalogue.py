@@ -2,8 +2,8 @@
 Every permission a staff account can be given, grouped by dashboard section.
 
 A permission's code is ``<section>.<action>`` (e.g. ``tickets.chat_send``).
-Superusers have them all; other staff only what a superuser ticks on the
-Staff accounts page. "Read" permissions (``view`` / ``chat_view``) are ticked
+Superusers and Admins (``StaffAccess.role``) have them all, including any added
+later; Staff only what is ticked for them on the Staff accounts page. "Read" permissions (``view`` / ``chat_view``) are ticked
 by default for a new staff account, except ``jobs.view`` ("see all jobs"):
 without it a staff member still opens Jobs but only sees the jobs assigned to
 them or created by them (apps.jobs.visibility). Everything else starts off.
@@ -85,14 +85,21 @@ SECTIONS = [
                   ('edit', 'Edit blog posts'), ('delete', 'Delete blog posts')],
     },
     {
-        # Staff only ever see (and restore) what they deleted themselves; only
-        # superusers see and restore all of it. Nobody deletes things for good by hand.
+        # Staff see (and restore) what they deleted themselves; with view_all (and
+        # superusers) everyone's deletions. Nobody deletes things for good by hand.
         'key': 'trash', 'label': 'Trash',
-        'perms': [('view', 'See & restore items you deleted')],
+        'perms': [('view', 'See & restore items you deleted'),
+                  ('view_all', 'See & restore everyone’s deletions')],
     },
     {
         'key': 'audit', 'label': 'Audit history',
         'perms': [('view_all', 'View the full audit history (everyone’s actions)')],
+    },
+    {
+        # Not a read permission: nobody sees the staff list unless it's ticked.
+        'key': 'staff', 'label': 'Staff accounts',
+        'perms': [('view', 'View staff accounts'),
+                  ('manage', 'Manage staff accounts (create, edit details, permissions, role, on/off, passwords)')],
     },
 ]
 
@@ -102,8 +109,10 @@ READ_ACTIONS = ('view', 'chat_view')
 # Extra explanation shown under a permission on the Staff accounts page.
 HINTS = {
     'jobs.view': 'Without this, they only see jobs assigned to them or created by them.',
+    'trash.view_all': 'Without this, they only see the items they deleted themselves.',
+    'staff.manage': 'They can only give permissions they have themselves, and only Admins can make someone an Admin.',
 }
-_READ_PERMS = [code for code in ALL_PERMS if code.split('.', 1)[1] in READ_ACTIONS]
+_READ_PERMS = [code for code in ALL_PERMS if code.split('.', 1)[1] in READ_ACTIONS and code != 'staff.view']
 # Ticked for a NEW staff account ("Read only"): new staff see only their own jobs.
 DEFAULT_PERMS = [code for code in _READ_PERMS if code != 'jobs.view']
 # What an account WITHOUT a StaffAccess row has (older admin accounts). Kept as it

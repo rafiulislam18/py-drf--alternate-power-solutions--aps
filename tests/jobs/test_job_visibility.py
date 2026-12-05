@@ -156,6 +156,21 @@ def test_trash_never_shows_someone_elses_job(world):
     assert lucky.post(f"/records/trash/jobs.job/{world['secret'].pk}/restore/").status_code == 404
 
 
+def test_everyones_deletions_still_needs_see_all_jobs(world):
+    """trash.view_all shows everyone's deleted jobs only with jobs.view too."""
+    api_for(world['boss']).delete(f"{JOBS}{world['secret'].pk}/")
+    access = StaffAccess.objects.get(user=world['lucky'])
+    access.permissions = [*access.permissions, 'trash.view_all']
+    access.save()
+    lucky = api_for(User.objects.get(pk=world['lucky'].pk))
+    assert lucky.get('/records/trash/').data['results'] == []
+    assert lucky.post(f"/records/trash/jobs.job/{world['secret'].pk}/restore/").status_code == 404
+    access.permissions = [*access.permissions, 'jobs.view']
+    access.save()
+    lucky = api_for(User.objects.get(pk=world['lucky'].pk))
+    assert [t['id'] for t in lucky.get('/records/trash/').data['results']] == [world['secret'].pk]
+
+
 def test_they_find_their_own_deleted_job_in_the_trash(world):
     lucky = api_for(world['lucky'])
     assert lucky.delete(f"{JOBS}{world['created'].pk}/").status_code == 204

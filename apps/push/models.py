@@ -66,8 +66,9 @@ class NotificationPrefs(models.Model):
     - ``off_types``: the push types this person switched off in Account settings
       (``apps.push.prefs.TYPES``); everything else is on.
     - ``admin_alerts``: "Receive admin alerts", set on the Staff accounts page by
-      whoever manages staff. Not a permission (superusers have every permission
-      but still only get admin alerts when this is on). Off by default.
+      whoever manages staff. Not a permission (superusers and Admins have every
+      permission but still only get admin alerts when this is on). Off by default;
+      turned on when someone becomes an Admin (apps.staff.rules), switchable after.
     """
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notification_prefs')

@@ -1,6 +1,6 @@
 """
 DRF permission for the staff dashboard: signed-in staff holding the right
-permission (superusers always pass; clients never do).
+permission (superusers and Admins always pass; clients never do).
 
 A view says what it needs in one of three ways:
 
@@ -57,10 +57,3 @@ class HasDashboardPerm(BasePermission):
                 self.message = denied_message(code)
                 return False
         return True
-
-
-class IsSuperuser(BasePermission):
-    message = 'Only a superuser can manage staff accounts.'
-
-    def has_permission(self, request, view):
-        return bool(is_dashboard_admin(request.user) and request.user.is_superuser)

@@ -6,9 +6,12 @@ from rest_framework import serializers
 
 from apps.core.models import ClientProfile
 
-from . import catalogue
-from .access import permissions_for
+from . import catalogue, rules
+from .access import ADMIN, STAFF, permissions_for, role_of
 from .models import StaffAccess
+
+ROLE_CHOICES = [(STAFF, 'Staff'), (ADMIN, 'Admin')]
+ROLE_LABELS = dict(ROLE_CHOICES)
 
 
 def _name(user):
@@ -30,21 +33,33 @@ def set_admin_alerts(user, on):
 
 
 class StaffAccountSerializer(serializers.Serializer):
-    """A staff account as the Staff accounts page shows it."""
+    """A staff account as the Staff accounts page shows it.
+
+    ``role``: 'staff' / 'admin' (None for superusers). ``permissions``: what they
+    can do now; ``staff_permissions``: their Staff ticks (restored when an Admin
+    goes back to Staff). With ``context['actor']``: what that person may change here.
+    """
 
     def to_representation(self, user):
-        return {
+        data = {
             'id': user.pk,
             'username': user.username,
             'name': _name(user),
             'email': user.email,
             'is_active': user.is_active,
             'is_superuser': user.is_superuser,
+            'role': role_of(user),
             'permissions': permissions_for(user) if user.is_active else [],
+            'staff_permissions': [] if user.is_superuser else rules.stored_permissions(user),
             'admin_alerts': admin_alerts_on(user),
             'last_login': user.last_login,
             'date_joined': user.date_joined,
         }
+        actor = self.context.get('actor')
+        if actor is not None:
+            data['can_edit'] = rules.can_edit(actor, user)
+            data['can_edit_alerts'] = rules.can_edit_alerts(actor, user)
+        return data
 
 
 class _PermissionsField(serializers.ListField):
@@ -84,8 +99,9 @@ class StaffCreateSerializer(serializers.Serializer):
     email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
     password = serializers.CharField(write_only=True, max_length=128)
     confirm_password = serializers.CharField(write_only=True, max_length=128)
-    # Read permissions are on unless the superuser unticked them.
-    permissions = _PermissionsField(required=False, default=lambda: list(catalogue.DEFAULT_PERMS))
+    role = serializers.ChoiceField(choices=ROLE_CHOICES, required=False, default=STAFF)
+    # Read permissions (the ones this manager may give) unless they were unticked.
+    permissions = _PermissionsField(required=False, default=None)
     admin_alerts = serializers.BooleanField(required=False, default=False)
 
     def validate_username(self, value):
@@ -125,7 +141,7 @@ class StaffCreateSerializer(serializers.Serializer):
         # role='admin' makes it a staff account; APS set the email, so it counts as confirmed.
         ClientProfile.objects.create(user=user, role='admin', company_name=data['name'][:200],
                                      verified_email=user.email)
-        StaffAccess.objects.create(user=user, permissions=data['permissions'],
+        StaffAccess.objects.create(user=user, role=data['role'], permissions=data['permissions'],
                                    created_by=self.context['request'].user)
         if data.get('admin_alerts'):
             set_admin_alerts(user, True)
@@ -136,6 +152,7 @@ class StaffUpdateSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=150, required=False)
     email = serializers.EmailField(max_length=254, required=False, allow_blank=True)
     is_active = serializers.BooleanField(required=False)
+    role = serializers.ChoiceField(choices=ROLE_CHOICES, required=False)
     permissions = _PermissionsField(required=False)
     admin_alerts = serializers.BooleanField(required=False)
     password = serializers.CharField(write_only=True, max_length=128, required=False)
@@ -175,11 +192,15 @@ class StaffUpdateSerializer(serializers.Serializer):
         if 'email' in data:
             profile.verified_email = user.email
         profile.save()
-        if 'permissions' in data:
-            access, _ = StaffAccess.objects.get_or_create(user=user, defaults={'created_by': self.context['request'].user})
-            access.permissions = data['permissions']
+        if 'permissions' in data or 'role' in data:
+            # A first row keeps what the account had without one (the old read set).
+            access, _ = StaffAccess.objects.get_or_create(user=user, defaults={
+                'created_by': self.context['request'].user, 'permissions': list(catalogue.NO_ROW_PERMS)})
+            if 'permissions' in data:
+                access.permissions = data['permissions']
+            if 'role' in data:
+                access.role = data['role']
             access.save()
         if 'admin_alerts' in data:
             set_admin_alerts(user, data['admin_alerts'])
-        user._dashboard_perms = None
         return user

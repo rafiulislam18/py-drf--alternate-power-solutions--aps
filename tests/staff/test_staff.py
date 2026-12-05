@@ -1,6 +1,7 @@
 """
-Staff accounts & permissions (apps.staff): superusers create staff accounts and
-tick their permissions per section; read permissions start on, create / edit /
+Staff accounts & permissions (apps.staff): superusers (and staff with "Manage
+staff accounts", tests/staff/test_roles.py) create staff accounts and tick
+their permissions per section; read permissions start on, create / edit /
 delete (and the ticket extras) start off; every staff endpoint checks them.
 """
 
@@ -49,8 +50,8 @@ def client_and_site(db):
 
 # ── managing staff accounts ──────────────────────────────────────────────────
 
-def test_only_superusers_manage_staff(boss_api, client_and_site):
-    full = make_staff('full', perms=catalogue.ALL_PERMS)
+def test_staff_accounts_need_the_staff_permissions(boss_api, client_and_site):
+    full = make_staff('full', perms=[c for c in catalogue.ALL_PERMS if not c.startswith('staff.')])
     for api in (api_for(full), api_for(client_and_site[0]), api_for()):
         assert api.get(ACCOUNTS).status_code in (401, 403)
         assert api.get('/staff/permissions/').status_code in (401, 403)
@@ -58,12 +59,13 @@ def test_only_superusers_manage_staff(boss_api, client_and_site):
     assert res.status_code == 200
     keys = [s['key'] for s in res.data['sections']]
     assert keys == ['jobs', 'tools', 'reports', 'clients', 'tickets', 'quotes', 'estimates', 'subscriptions', 'whatsapp', 'services', 'projects', 'blogs',
-                    'trash', 'audit']
+                    'trash', 'audit', 'staff']
     tickets = next(s for s in res.data['sections'] if s['key'] == 'tickets')
     assert [p['action'] for p in tickets['perms']] == ['view', 'create', 'edit', 'assign', 'archive', 'chat_view', 'chat_send']
-    # New accounts get the read permissions except "see all jobs" (they see their own jobs).
+    # New accounts get the read permissions except "see all jobs" (they see their own
+    # jobs) and "view staff accounts".
     assert set(res.data['default']) == {c for c in catalogue.ALL_PERMS
-                                        if c.endswith(('.view', '.chat_view')) and c != 'jobs.view'}
+                                        if c.endswith(('.view', '.chat_view')) and c not in ('jobs.view', 'staff.view')}
     jobs = next(s for s in res.data['sections'] if s['key'] == 'jobs')
     view = next(p for p in jobs['perms'] if p['action'] == 'view')
     assert view['label'] == 'View jobs — see all jobs'

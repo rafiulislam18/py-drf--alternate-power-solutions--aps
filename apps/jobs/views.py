@@ -329,7 +329,7 @@ class JobBulkArchiveView(archive.BulkArchiveView):
 
 
 def _no_comment():
-    return Response({'detail': "You can't comment on this job. Ask a superuser for \u201cComment on jobs\u201d."},
+    return Response({'detail': "You can't comment on this job. Ask an admin for \u201cComment on jobs\u201d."},
                     status=status.HTTP_403_FORBIDDEN)
 
 

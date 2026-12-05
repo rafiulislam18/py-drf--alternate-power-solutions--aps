@@ -18,7 +18,7 @@ from apps.core.models import ClientProfile
 from apps.core.roles import get_role
 from apps.records import audit
 from apps.records.models import AuditLog
-from apps.staff.access import denied_message, has_perm, permissions_for
+from apps.staff.access import denied_message, has_perm, permissions_for, role_of
 from .models import SolarReport, SiteData, Site
 from apps.accounts.appearance import get_appearance
 from apps.accounts.authentication import DashboardTokenRefreshSerializer
@@ -82,8 +82,9 @@ class DashboardTokenObtainPairSerializer(TokenObtainPairSerializer):
         update_last_login(None, user)  # "last signed in" on the Staff accounts page
         audit.log(user, 'signed_in', audit.account(user), section='')
         data['role'] = get_role(user)
-        # What this staff member may do on the dashboard (superusers: everything).
+        # What this staff member may do on the dashboard (superusers and Admins: everything).
         data['is_superuser'] = bool(user.is_superuser and data['role'] == 'admin')
+        data['staff_role'] = role_of(user)   # 'admin' / 'staff'; None for superusers and clients
         data['permissions'] = permissions_for(user)
         data['user_id'] = user.id
         data['username'] = user.username

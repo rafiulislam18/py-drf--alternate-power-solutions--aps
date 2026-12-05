@@ -1,7 +1,7 @@
 """
 Who can see which job: one rule, used everywhere jobs are read.
 
-- Staff with ``jobs.view`` ("View jobs — see all jobs") and superusers see
+- Staff with ``jobs.view`` ("View jobs — see all jobs"), Admins and superusers see
   every job.
 - Any other staff member can still open the Jobs page, but only sees the jobs
   assigned to them or created by them.

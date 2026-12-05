@@ -195,6 +195,35 @@ def test_superusers_restore_anyones_but_nobody_deletes_for_good(boss, thandi):
     assert AuditLog.objects.filter(action='restored', actor=boss).exists()
 
 
+def test_see_and_restore_everyones_deletions(boss, thandi):
+    """trash.view_all: everyone's deletions of the types they can view. Admins have it."""
+    theirs = Widget.objects.create(name='theirs')
+    theirs.trash(thandi)
+    item = f'{TRASH}records_testapp.widget/{theirs.pk}/'
+
+    own_only = api_for(make_staff('own', perms=['trash.view', 'reports.view']))
+    res = own_only.get(TRASH)
+    assert res.data['results'] == [] and res.data['sees_everyone'] is False
+    assert own_only.get(item).status_code == 404
+
+    # Without the section's view permission they still don't see that type.
+    no_section = api_for(make_staff('nosec', perms=['trash.view', 'trash.view_all']))
+    assert no_section.get(TRASH).data['results'] == []
+    assert no_section.get(item).status_code == 403
+
+    everyone = api_for(make_staff('all', perms=['trash.view', 'trash.view_all', 'reports.view']))
+    res = everyone.get(TRASH)
+    assert [r['name'] for r in res.data['results']] == ['theirs'] and res.data['sees_everyone'] is True
+    assert everyone.get(item).status_code == 200
+    assert everyone.post(f'{item}restore/').status_code == 200
+
+    Widget.objects.get(pk=theirs.pk).trash(thandi)
+    admin = make_staff('ana')
+    StaffAccess.objects.create(user=admin, role='admin')
+    res = api_for(admin).get(TRASH)
+    assert [r['name'] for r in res.data['results']] == ['theirs'] and res.data['sees_everyone'] is True
+
+
 # ── audit API ────────────────────────────────────────────────────────────────
 
 def test_full_audit_history_is_superuser_or_granted(boss, thandi):

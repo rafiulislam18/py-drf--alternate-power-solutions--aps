@@ -239,7 +239,15 @@ The import only fills empty dashboard comments; differences are listed for check
 
 ---
 
-## 6. Troubleshooting
+## 6. One-time setup: Staff roles (Staff / Admin)
+
+`migrate` (in the deploy) adds the role to staff accounts. Every existing account starts as **Staff** with exactly the permissions it has. Nobody gets the new permissions **View staff accounts**, **Manage staff accounts** or **See & restore everyone's deletions** automatically.
+
+**Choose the first Admins (a superuser does this once).** Until there is an Admin, only superusers can manage staff accounts. Sign in as a superuser, then Staff accounts → open the person → set **Role** to **Admin** → Save. Admins get every permission (including ones added later) and "Receive admin alerts" is turned on for them. From then on Admins manage staff accounts, including other Admins, and the last active Admin can't be switched to Staff or turned off.
+
+---
+
+## 7. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|

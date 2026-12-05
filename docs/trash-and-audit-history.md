@@ -10,13 +10,14 @@ Deleting something in the dashboard never deletes it straight away. It goes to t
 | Who | Sees in the Trash | Can restore |
 |---|---|---|
 | Staff member with the **Trash** permission (`trash.view`) | Only the items **they deleted themselves**, and only of the types they're allowed to view (e.g. no deleted reports without "View reports") | Those items |
+| Staff member with **See & restore everyone's deletions** (`trash.view_all`; every **Admin** has it) | **Everyone's** deleted items, of the types they're allowed to view | Those items |
 | Staff member without the **Trash** permission | Nothing (no Trash page) | Nothing |
 | **Superuser** (no permission needed) | **Everyone's** deleted items | **Everything** |
 | Client | Nothing | Nothing |
 
 - **Nobody can delete anything for good by hand.** Not staff, not superusers, not in the Django admin.
 - Items are **deleted for good automatically after 90 days** in the trash (daily job at 03:00). The audit history records this as "System".
-- The **Trash** permission is **on by default** for every staff account. A superuser can switch it off per person on **Administration → Staff accounts**.
+- The **Trash** permission is **on by default** for every staff account. An Admin (or anyone with **Manage staff accounts**) can switch it off per person on **Administration → Staff accounts**. **See & restore everyone's deletions** is off by default.
 - A restored item goes back exactly where it was, with everything it had.
 - Clicking an item in the Trash opens a **preview** in that type's own design (a report's site figures, an estimate's proposal pages, a post or project as on the website, a category's trashed posts), with its history, before restoring. The preview follows the same rules: you only preview what you could restore.
 - An item can't be restored while its parent is still in the trash (a project whose service is in the trash, a blog post whose category is in the trash). Restore the parent first.
@@ -42,7 +43,7 @@ What goes to the trash today: jobs, tools, tool bookings, solar reports, solar e
 |---|---|---|
 | Meaning | Finished, kept for the record | Deleted by mistake or not wanted |
 | Deleted for good? | **Never** | Automatically after 90 days |
-| Brought back by | **Unarchive**, any time | Restore (only your own, unless superuser) |
+| Brought back by | **Unarchive**, any time | Restore (only your own, unless you can see everyone's deletions) |
 | Still opens, can be commented on / chatted in | Yes | No |
 
 What can be archived: **jobs, quote requests (general, solar and container), solar estimates, tickets, tool bookings and website subscriptions (both plans).** Each list shows active items by default, with an **Active | Archived** switch and an **Include archived** search option.
@@ -85,7 +86,7 @@ There are two pages (sidebar sub-menu):
 | Any other staff member | No audit history pages. They can still see **one item's own history** (e.g. a ticket's history) if they can view that item's section |
 | Client | Nothing |
 
-- **View the full audit history** is **off by default**. A superuser ticks it per person on **Administration → Staff accounts**.
+- **View the full audit history** is **off by default**. An Admin (or anyone with **Manage staff accounts** who has it) ticks it per person on **Administration → Staff accounts**. Admins have it automatically.
 - A **tool's** own history also shows the bookings it was in (booked out, returned, checked), so those aren't written twice.
 - A **subscription's** history has its PayFast payments ("Payment received", with the free call-outs earned at every 12 months), cancels (at PayFast, or by the customer in their own name), staff edits of the comments, and each **Call-out used** with the job or ticket it was for (and **Call-out use undone** when one was used by mistake: each use can be undone once, not after the call-outs were renewed at the next 12 months). Nobody can set the call-out balance by hand. Staff edits never change the subscription's "last updated" date: that stays the last PayFast change.
 - **Audit history can never be edited or deleted** — not by staff, not by superusers, not in the Django admin. The database itself refuses changes (PostgreSQL trigger).
