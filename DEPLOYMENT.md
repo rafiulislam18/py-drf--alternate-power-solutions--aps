@@ -214,6 +214,8 @@ The frontend build with the Notifications settings must be deployed first. Notif
 
 **Gas Guard demo accounts (`seed_demo`):** local only, behind the same switch. `python manage.py seed_demo` makes three demo accounts with a known password and their sites; it refuses to run unless `GAS_GUARD_ALLOW_SAMPLE_DATA` is `True`.
 
+**Gas Guard alert history:** `migrate` (in the deploy) adds the alert history table (`gg_alerts` 0005) behind "Recent alerts" on the client's dashboard and site pages. Nothing to do by hand: it starts empty and fills from the next hourly low-gas check, so clients see "No alerts in the last 30 days" until something happens.
+
 ### 4.6 Scheduled notifications and admin alerts
 
 `migrate` (in the deploy) registers two scheduled jobs. Nothing to do by hand, but `celery-beat` must be restarted after the deploy (it is, in the restart line):
