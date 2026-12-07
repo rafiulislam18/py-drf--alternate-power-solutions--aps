@@ -11,10 +11,12 @@ after GAS_GUARD_OFFLINE_AFTER_HOURS: run it again to refresh them.
     python manage.py gg_sample_sites --email you@example.com --delete
 
 Safety:
-- Refuses to run when DEBUG is False unless --force is passed.
+- Refuses to run unless GAS_GUARD_ALLOW_SAMPLE_DATA is True (.env, default
+  False). Set it only on a developer PC, never on the live server. There is no
+  override flag.
 - Only ever creates, resets or deletes its OWN sites: the exact device IDs in
-  SAMPLE_DEVICE_IDS ("sample-kitchen", …). No other site is touched, whatever
-  its name or owner.
+  SAMPLE_DEVICE_IDS (fixed prefix "sample-": "sample-kitchen", …). No other
+  site is touched, whatever its name or owner.
 - The subscriptions it makes are not real PayFast ones (fake tokens), and the
   low-gas alert latches are pre-set, so the hourly check sends nothing for them.
 """
@@ -83,7 +85,7 @@ def _readings(device, tare, full, per_day, gas_now, start, end, rssi, weekend, r
     while t >= start:
         rows.append(WeightReading(
             device=device, unit='kg', rssi_dbm=rssi + rng.randint(-2, 2),
-            weight=Decimal(str(round(tare + gas + rng.uniform(-0.02, 0.02), 3))),
+            weight=Decimal(str(round(tare + gas + rng.uniform(-0.002, 0.002), 3))),
             received_at=t,
         ))
         gas += _usage(timezone.localtime(t - STEP), per_day, weekend, rng)
@@ -99,13 +101,12 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--email', required=True, help='The Gas Guard account that owns the sample sites.')
         parser.add_argument('--delete', action='store_true', help='Remove the sample sites instead.')
-        parser.add_argument('--force', action='store_true', help='Run even when DEBUG is False (not for production).')
 
-    def handle(self, *args, email, delete, force, **options):
-        if not settings.DEBUG and not force:
+    def handle(self, *args, email, delete, **options):
+        if settings.GAS_GUARD_ALLOW_SAMPLE_DATA is not True:
             raise CommandError(
-                'Refusing to run: DEBUG is False, so this looks like production. '
-                'This command is for local testing only; pass --force if you really mean it.'
+                'Refusing to run: GAS_GUARD_ALLOW_SAMPLE_DATA is not True. This command is for '
+                'a developer PC only; never set GAS_GUARD_ALLOW_SAMPLE_DATA on the live server.'
             )
         try:
             owner = GasGuardUser.objects.get(email__iexact=email)

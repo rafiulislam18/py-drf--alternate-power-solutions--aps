@@ -782,6 +782,9 @@ GAS_GUARD_CRITICAL_GAS_THRESHOLD_PCT = int(os.getenv('GAS_GUARD_CRITICAL_GAS_THR
 # A site with no reading for this many hours shows as Offline (client dashboard,
 # admin panel) and gets no low-gas alerts until it reports again.
 GAS_GUARD_OFFLINE_AFTER_HOURS = float(os.getenv('GAS_GUARD_OFFLINE_AFTER_HOURS', '2'))
+# Lets `manage.py gg_sample_sites` make sample sites. True only on a developer
+# PC; never set it on the live server (the command refuses to run without it).
+GAS_GUARD_ALLOW_SAMPLE_DATA = os.getenv('GAS_GUARD_ALLOW_SAMPLE_DATA', 'False') == 'True'
 
 # ====================== WEB PUSH NOTIFICATIONS (apps.push) ======================
 # VAPID keys for the installed apps' notifications (APS dashboard + Gas Guard).

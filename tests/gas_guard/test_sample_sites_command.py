@@ -1,7 +1,8 @@
 """
-Tests for ``gg_sample_sites`` (local-only sample data): it refuses to run when
-DEBUG is False unless --force is passed, and it only ever creates, resets or
-deletes its own sample sites (exact device IDs), never any other site.
+Tests for ``gg_sample_sites`` (local-only sample data): it refuses to run
+unless GAS_GUARD_ALLOW_SAMPLE_DATA is True (DEBUG doesn't matter, and there is
+no override flag), and it only ever creates, resets or deletes its own sample
+sites (exact "sample-…" device IDs), never any other site.
 """
 
 from decimal import Decimal
@@ -44,21 +45,35 @@ def run(*args):
     call_command('gg_sample_sites', *args)
 
 
-def test_refuses_when_debug_is_off(settings, owner):
-    settings.DEBUG = False
-    with pytest.raises(CommandError, match='DEBUG is False'):
-        run('--email', owner.email)
+@pytest.fixture
+def allowed(settings):
+    settings.GAS_GUARD_ALLOW_SAMPLE_DATA = True
+
+
+@pytest.mark.parametrize('debug', [True, False])
+def test_refuses_without_the_setting_whatever_debug_is(settings, owner, real_sites, debug):
+    settings.DEBUG = debug
+    settings.GAS_GUARD_ALLOW_SAMPLE_DATA = False
+    for args in (('--email', owner.email), ('--email', owner.email, '--delete')):
+        with pytest.raises(CommandError, match='GAS_GUARD_ALLOW_SAMPLE_DATA'):
+            run(*args)
+    assert ScaleDevice.objects.count() == len(real_sites)
+
+
+def test_has_no_override_flag(settings, owner):
+    settings.GAS_GUARD_ALLOW_SAMPLE_DATA = False
+    with pytest.raises(CommandError):
+        run('--email', owner.email, '--force')
     assert not ScaleDevice.objects.exists()
 
 
-def test_force_runs_when_debug_is_off(settings, owner):
+def test_runs_with_the_setting_even_when_debug_is_off(settings, owner, allowed):
     settings.DEBUG = False
-    run('--email', owner.email, '--force')
+    run('--email', owner.email)
     assert ScaleDevice.objects.count() == len(SAMPLE_DEVICE_IDS)
 
 
-def test_creates_every_status(settings, owner):
-    settings.DEBUG = True
+def test_creates_every_status(owner, allowed):
     run('--email', owner.email)
     statuses = {d.device_id: d for d in ScaleDevice.objects.filter(owner=owner)}
     assert sorted(statuses) == sorted(SAMPLE_DEVICE_IDS)
@@ -66,8 +81,7 @@ def test_creates_every_status(settings, owner):
     assert Subscription.objects.filter(device__device_id='sample-cafe', is_active=True).exists()
 
 
-def test_reset_and_delete_leave_real_sites_alone(settings, owner, real_sites):
-    settings.DEBUG = True
+def test_reset_and_delete_leave_real_sites_alone(owner, real_sites, allowed):
     run('--email', owner.email)
     run('--email', owner.email)  # reset: same nine, not eighteen
     assert ScaleDevice.objects.filter(device_id__in=SAMPLE_DEVICE_IDS).count() == len(SAMPLE_DEVICE_IDS)
@@ -80,7 +94,6 @@ def test_reset_and_delete_leave_real_sites_alone(settings, owner, real_sites):
     assert Subscription.objects.filter(device=real_sites[0], is_active=True).exists()
 
 
-def test_unknown_email_is_refused(settings):
-    settings.DEBUG = True
+def test_unknown_email_is_refused(allowed):
     with pytest.raises(CommandError, match='No Gas Guard account'):
         run('--email', 'nobody@example.com')
