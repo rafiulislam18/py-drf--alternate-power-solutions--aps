@@ -3,7 +3,9 @@ from django.urls import path
 from .admin_views import (
     AdminClientListView,
     AdminSiteDetailView,
+    AdminSiteLevelsView,
     AdminSiteListView,
+    AdminSiteReadingsExportView,
     AdminSiteReadingsView,
     AdminSiteRegenerateKeyView,
     AdminSiteSubscriptionsView,
@@ -56,6 +58,16 @@ urlpatterns = [
         'admin/sites/<int:pk>/readings/',
         AdminSiteReadingsView.as_view(),
         name='admin-site-readings',
+    ),
+    path(
+        'admin/sites/<int:pk>/readings/export/',
+        AdminSiteReadingsExportView.as_view(),
+        name='admin-site-readings-export',
+    ),
+    path(
+        'admin/sites/<int:pk>/levels/',
+        AdminSiteLevelsView.as_view(),
+        name='admin-site-levels',
     ),
     path('admin/clients/', AdminClientListView.as_view(), name='admin-client-list'),
     path(
