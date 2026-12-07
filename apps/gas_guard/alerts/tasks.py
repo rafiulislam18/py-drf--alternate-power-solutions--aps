@@ -24,6 +24,10 @@ A second "Gas almost empty" alert fires the same way at the critical threshold
 checks sends only that one. A refill above the low threshold resets both (one
 refill email); a refill that only gets back above the critical threshold
 quietly re-arms that level.
+
+Offline sites (no reading for GAS_GUARD_OFFLINE_AFTER_HOURS) and scale errors
+(an impossible weight) are skipped and their latches left alone: no alert and
+no refill email is ever sent from old or impossible data (services.site_health).
 """
 
 import logging
@@ -35,7 +39,7 @@ from django.utils import timezone
 
 from apps.gas_guard.subscription.models import site_is_monitored
 from apps.gas_guard.weight_scale.models import ScaleDevice
-from apps.gas_guard.weight_scale.services import site_payload
+from apps.gas_guard.weight_scale.services import has_gas_level, site_payload
 from apps.push.gas import queue_low_gas_push
 
 from .emails import send_low_gas_email
@@ -47,15 +51,6 @@ def _schedule_now():
     """Current time in the client timezone (SAST), for human-readable stamps."""
     tz_name = getattr(settings, 'CELERY_TIMEZONE', None) or 'UTC'
     return timezone.now().astimezone(ZoneInfo(tz_name))
-
-
-def _pct_from_payload(payload):
-    """Remaining gas percentage (0–100 int) from a site_payload dict."""
-    gas_kg = max(payload['latest']['totalKg'] - payload['tareKg'], 0.0)
-    full = payload['fullGasKg'] or 0
-    if full <= 0:
-        return 0
-    return round((gas_kg / full) * 100)
 
 
 def _recipients_for(device):
@@ -85,16 +80,19 @@ def check_low_gas(self):
 
     devices = ScaleDevice.objects.filter(is_active=True).select_related('owner')
     low_count = 0
+    skipped = 0
     alerted = 0
     recovered = 0
 
     for device in devices:
-        # No readings yet → can't judge; skip (a fresh device isn't "low").
-        if device.readings.first() is None:
-            continue
-
         payload = site_payload(device, include_estimate=True, now=now)
-        pct = _pct_from_payload(payload)
+        if not has_gas_level(payload):
+            # Offline (including no readings yet) or scale error: the reading
+            # can't be trusted, so leave the latches as they are until it
+            # reports a real level again.
+            skipped += 1
+            continue
+        pct = payload['gasPct']
         is_low = pct <= threshold
         if is_low:
             low_count += 1
@@ -102,7 +100,7 @@ def check_low_gas(self):
         context = {
             'site_name': payload['name'],
             'pct': pct,
-            'gas_kg': max(payload['latest']['totalKg'] - payload['tareKg'], 0.0),
+            'gas_kg': payload['gasKg'],
             'threshold': threshold,
             'critical_threshold': critical,
             'est_days': payload['estDaysLeft'],
@@ -117,6 +115,7 @@ def check_low_gas(self):
 
     msg = (
         f'Low-gas check done: {devices.count()} site(s), {low_count} low, '
+        f'{skipped} offline or scale error, '
         f'{alerted} new alert(s), {recovered} recovery notice(s).'
     )
     logger.info(msg)

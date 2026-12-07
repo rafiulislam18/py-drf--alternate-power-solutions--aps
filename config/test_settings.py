@@ -249,6 +249,7 @@ FRONTEND_BASE_URL = 'https://frontend.example'
 # Gas Guard low-gas alert levels (same defaults as config/settings.py).
 GAS_GUARD_LOW_GAS_THRESHOLD_PCT = 30
 GAS_GUARD_CRITICAL_GAS_THRESHOLD_PCT = 10
+GAS_GUARD_OFFLINE_AFTER_HOURS = 2
 
 # Same sign-in backends as production (case-insensitive usernames).
 AUTHENTICATION_BACKENDS = [

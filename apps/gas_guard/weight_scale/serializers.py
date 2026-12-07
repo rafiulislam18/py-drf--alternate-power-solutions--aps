@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .models import ScaleDevice, WeightReading
+from .services import site_health
 
 
 class WeightReadingIngestSerializer(serializers.ModelSerializer):
@@ -114,3 +115,17 @@ class AdminScaleDeviceSerializer(serializers.ModelSerializer):
     def get_last_reading_at(self, obj):
         latest = obj.readings.first()  # model ordering: newest first
         return latest.received_at.isoformat() if latest else None
+
+    def to_representation(self, instance):
+        # The site's status, by the same rules as the client dashboard and the
+        # alerts (services.site_health): gas figures are null when offline or
+        # on a scale error.
+        data = super().to_representation(instance)
+        health = site_health(instance, instance.readings.first())
+        data.update({
+            'status': health['status'],
+            'weight_kg': health['weightKg'],
+            'gas_kg': health['gasKg'],
+            'gas_pct': health['gasPct'],
+        })
+        return data

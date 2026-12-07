@@ -779,6 +779,9 @@ GAS_GUARD_LOW_GAS_THRESHOLD_PCT = int(os.getenv('GAS_GUARD_LOW_GAS_THRESHOLD_PCT
 # Second, "Gas almost empty" alert at/below this percentage (on top of the low one).
 # Mirrors CRITICAL_THRESHOLD_PCT in the Gas Guard frontend (data/gas_guard/types.ts).
 GAS_GUARD_CRITICAL_GAS_THRESHOLD_PCT = int(os.getenv('GAS_GUARD_CRITICAL_GAS_THRESHOLD_PCT', '10'))
+# A site with no reading for this many hours shows as Offline (client dashboard,
+# admin panel) and gets no low-gas alerts until it reports again.
+GAS_GUARD_OFFLINE_AFTER_HOURS = float(os.getenv('GAS_GUARD_OFFLINE_AFTER_HOURS', '2'))
 
 # ====================== WEB PUSH NOTIFICATIONS (apps.push) ======================
 # VAPID keys for the installed apps' notifications (APS dashboard + Gas Guard).
