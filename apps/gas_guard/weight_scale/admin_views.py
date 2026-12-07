@@ -16,7 +16,7 @@ that field must never leak into an owner-facing endpoint.
 
 import logging
 
-from django.db.models import Count, Max
+from django.db.models import Count
 from django.http import Http404
 from rest_framework import status
 from rest_framework.permissions import IsAdminUser
@@ -50,7 +50,8 @@ class AdminSiteListView(APIView):
     def get(self, request):
         devices = (
             ScaleDevice.objects.select_related('owner')
-            .annotate(_n=Count('readings'), _last=Max('readings__received_at'))
+            .prefetch_related('subscriptions')
+            .annotate(_n=Count('readings'))
             .order_by('-created_at')
         )
         serializer = AdminScaleDeviceSerializer(devices, many=True)
@@ -210,13 +211,14 @@ class AdminSiteSubscriptionsView(APIView):
     permission_classes = [IsAdminUser]
 
     def get(self, request):
-        from apps.gas_guard.subscription.models import Subscription
+        from apps.gas_guard.subscription.models import Subscription, billing_status
 
         subs = Subscription.objects.filter(device__isnull=False).select_related(
             'device', 'user'
         )
         return Response({
             str(s.device_id): {
+                'status': billing_status(s),
                 'monitoringActive': s.is_active,
                 'monitoringMonths': s.subscription_length,
                 'lastPaymentDate': (

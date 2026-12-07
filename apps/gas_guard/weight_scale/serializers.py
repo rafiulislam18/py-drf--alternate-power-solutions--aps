@@ -111,23 +111,42 @@ class AdminScaleDeviceSerializer(serializers.ModelSerializer):
         return value
 
     def get_reading_count(self, obj):
-        return obj.readings.count()
+        count = getattr(obj, '_n', None)  # annotated by the list view
+        return obj.readings.count() if count is None else count
 
     def get_last_reading_at(self, obj):
-        latest = obj.readings.first()  # model ordering: newest first
+        latest = self._latest(obj)
         return latest.received_at.isoformat() if latest else None
+
+    @staticmethod
+    def _latest(obj):
+        """The newest reading, fetched once per site."""
+        if not hasattr(obj, '_latest_reading'):
+            obj._latest_reading = obj.readings.first()  # model ordering: newest first
+        return obj._latest_reading
 
     def to_representation(self, instance):
         # The site's status, by the same rules as the client dashboard and the
         # alerts (services.site_health): gas figures are null when offline or
-        # on a scale error.
+        # on a scale error. ``subscription`` is the billing state
+        # (active / overdue / cancelled / none).
+        from apps.gas_guard.subscription.models import billing_status
+
         data = super().to_representation(instance)
-        health = site_health(instance, instance.readings.first())
+        latest = self._latest(instance)
+        health = site_health(instance, latest)
+        subs = list(instance.subscriptions.all())  # at most one; prefetched in the list
         data.update({
             'status': health['status'],
             'weight_kg': health['weightKg'],
             'gas_kg': health['gasKg'],
             'gas_pct': health['gasPct'],
             'offline_after_hours': settings.GAS_GUARD_OFFLINE_AFTER_HOURS,
+            'rssi_dbm': latest.rssi_dbm if latest else None,
+            'battery_voltage': (
+                float(latest.battery_voltage)
+                if latest and latest.battery_voltage is not None else None
+            ),
+            'subscription': billing_status(subs[0] if subs else None),
         })
         return data

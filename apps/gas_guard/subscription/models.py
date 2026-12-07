@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.db import models
+from django.utils import timezone
 
 
 class Subscription(models.Model):
@@ -100,6 +103,33 @@ class Subscription(models.Model):
                 fields.append('email_alerts_enabled')
             user.save(update_fields=fields)
         return wanted
+
+
+# Same rule as the APS Subscriptions page (apps.subscription_admin.rules).
+OVERDUE_DAYS = 35
+
+
+def billing_status(sub, now=None):
+    """
+    A site's subscription as the admin panel shows it:
+
+    - ``active``     paying: active, paid within ``OVERDUE_DAYS``
+    - ``overdue``    still active, but no payment for ``OVERDUE_DAYS`` or more
+                     (a failed card: PayFast only tells us when it cancels)
+    - ``cancelled``  inactive after being paid at least once
+    - ``none``       no subscription row, or a checkout that was never paid
+
+    Before its first payment a subscription counts from the day it was created.
+    """
+    if sub is None:
+        return 'none'
+    if sub.is_active:
+        paid_ref = sub.last_payment_date or sub.created_at
+        cutoff = (now or timezone.now()) - timedelta(days=OVERDUE_DAYS)
+        return 'active' if paid_ref >= cutoff else 'overdue'
+    if sub.last_payment_date or sub.payfast_token or sub.subscription_length:
+        return 'cancelled'
+    return 'none'
 
 
 def site_is_monitored(device):
