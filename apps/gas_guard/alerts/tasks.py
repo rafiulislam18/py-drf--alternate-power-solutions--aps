@@ -122,6 +122,16 @@ def check_low_gas(self):
     return msg
 
 
+def _log_event(device, kind, pct, now):
+    """Keep the event for the client's "Recent alerts" (owner told only while on Monitoring)."""
+    from .models import LowGasAlertEvent
+
+    LowGasAlertEvent.objects.create(
+        device=device, kind=kind, pct=pct, created_at=now,
+        owner_notified=device.owner_id is not None and site_is_monitored(device),
+    )
+
+
 def _handle_transition(device, is_low, is_critical, context, now):
     """
     Compare the site's current ok/low/critical state with the stored latches and
@@ -141,6 +151,7 @@ def _handle_transition(device, is_low, is_critical, context, now):
         state.last_pct = context['pct']
         state.last_triggered_at = now
         state.save()
+        _log_event(device, 'critical', context['pct'], now)
         context = {**context, 'is_fault': True, 'is_critical': True, 'threshold': context['critical_threshold']}
         sent = send_low_gas_email(context, recipients)
         queue_low_gas_push(device, context['site_name'], context['pct'],
@@ -157,6 +168,7 @@ def _handle_transition(device, is_low, is_critical, context, now):
         state.last_pct = context['pct']
         state.last_triggered_at = now
         state.save()
+        _log_event(device, 'low', context['pct'], now)
         context = {**context, 'is_fault': True}
         sent = send_low_gas_email(context, recipients)
         queue_low_gas_push(device, context['site_name'], context['pct'])
@@ -173,6 +185,7 @@ def _handle_transition(device, is_low, is_critical, context, now):
         state.last_pct = context['pct']
         state.last_recovered_at = now
         state.save()
+        _log_event(device, 'refill', context['pct'], now)
         context = {**context, 'is_fault': False}
         sent = send_low_gas_email(context, recipients)
         logger.info(

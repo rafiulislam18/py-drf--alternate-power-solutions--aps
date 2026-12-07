@@ -30,7 +30,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from apps.gas_guard.alerts.models import LowGasAlertState
+from apps.gas_guard.alerts.models import LowGasAlertEvent, LowGasAlertState
 from apps.gas_guard.subscription.models import Subscription
 from apps.gas_guard.users.models import GasGuardUser
 from apps.gas_guard.weight_scale.models import ScaleDevice, WeightReading
@@ -95,6 +95,33 @@ def _readings(device, tare, full, per_day, gas_now, start, end, rssi, weekend, r
     return rows
 
 
+def _alert_events(device, rows, tare, full, notified):
+    """The low / almost-empty / refill events the hourly check would have
+    logged for these readings (checked once an hour, scale errors skipped)."""
+    events, low, critical, next_check = [], False, False, None
+    for r in sorted(rows, key=lambda r: r.received_at):
+        if next_check and r.received_at < next_check:
+            continue
+        next_check = r.received_at + timedelta(hours=1)
+        gas = float(r.weight) - tare
+        if gas < -0.5 or gas > full + 2:
+            continue
+        pct = round(min(max(gas, 0), full) / full * 100)
+        kind = None
+        if pct <= 10 and not critical:
+            kind, low, critical = 'critical', True, True
+        elif pct <= 30 and not low:
+            kind, low = 'low', True
+        elif pct > 30 and low:
+            kind, low, critical = 'refill', False, False
+        elif pct > 10 and critical:
+            critical = False
+        if kind:
+            events.append(LowGasAlertEvent(device=device, kind=kind, pct=pct,
+                                           owner_notified=notified, created_at=r.received_at))
+    return events
+
+
 class Command(BaseCommand):
     help = 'LOCAL ONLY: create or reset nine sample Gas Guard sites for one account (--delete removes them).'
 
@@ -139,6 +166,10 @@ class Command(BaseCommand):
                 for r in rows[:96]:
                     r.weight = Decimal(str(round(bad_weight + rng.uniform(-0.05, 0.05), 3)))
             WeightReading.objects.bulk_create(rows, batch_size=2000)
+            if active:
+                LowGasAlertEvent.objects.bulk_create(
+                    _alert_events(device, rows, tare, full, notified=sub in ('active', 'overdue'))
+                )
 
             if sub != 'none':
                 Subscription.objects.create(

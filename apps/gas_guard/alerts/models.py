@@ -33,3 +33,35 @@ class LowGasAlertState(models.Model):
     def __str__(self):
         state = 'ALMOST EMPTY' if self.is_critical else 'LOW' if self.is_active else 'ok'
         return f'{self.device} — {state}'
+
+
+class LowGasAlertEvent(models.Model):
+    """
+    One low-gas event for a site, written by the hourly check when it alerts
+    (low 30% / gas almost empty 10%) or sees a refill lift a low site back
+    above 30%. Feeds "Recent alerts" on the client's dashboard and site page.
+
+    ``owner_notified`` is whether the site was on Monitoring at the time, i.e.
+    whether the client got the alert (otherwise only the APS inbox did).
+    """
+
+    class Kind(models.TextChoices):
+        LOW = 'low', 'Low gas'
+        CRITICAL = 'critical', 'Gas almost empty'
+        REFILL = 'refill', 'Refilled'
+
+    device = models.ForeignKey(
+        ScaleDevice,
+        on_delete=models.CASCADE,
+        related_name='low_gas_events',
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    pct = models.IntegerField()
+    owner_notified = models.BooleanField(default=False)
+    created_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.device} — {self.get_kind_display()} at {self.pct}% ({self.created_at:%Y-%m-%d %H:%M})'

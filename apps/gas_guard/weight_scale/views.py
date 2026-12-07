@@ -1,6 +1,8 @@
 import logging
+from datetime import timedelta
 
 from django.http import Http404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
@@ -16,7 +18,15 @@ from .serializers import (
     WeightReadingIngestSerializer,
     WeightReadingSerializer,
 )
-from .services import daily_consumption, fleet_daily_consumption, site_payload
+from .services import (
+    daily_consumption,
+    fleet_daily_consumption,
+    level_series,
+    range_start,
+    refill_times,
+    site_payload,
+    week_usage,
+)
 
 
 def _window_days(request, default=30, cap=90):
@@ -241,3 +251,95 @@ class FleetConsumptionView(APIView):
         return Response(
             fleet_daily_consumption(sites, days=_window_days(request))
         )
+
+
+# Recent alerts cover this many days.
+ALERT_HISTORY_DAYS = 30
+
+
+def _events(devices, since, limit=None):
+    """Low-gas events (alerts and refills) for ``devices`` since ``since``, newest first."""
+    from apps.gas_guard.alerts.models import LowGasAlertEvent
+
+    events = (
+        LowGasAlertEvent.objects.filter(device__in=devices, created_at__gte=since)
+        .select_related('device')
+        .order_by('-created_at')
+    )
+    if limit:
+        events = events[:limit]
+    return [
+        {
+            'at': e.created_at.isoformat(),
+            'kind': e.kind,
+            'pct': e.pct,
+            'notified': e.owner_notified,
+            'siteId': str(e.device_id),
+            'siteName': e.device.name or e.device.device_id or f'Site {e.device_id}',
+        }
+        for e in events
+    ]
+
+
+class SiteLevelsView(APIView):
+    """GET one site's gas level chart.
+
+    ``?range=7d`` (default) for anyone who owns the site; ``?range=30d`` is the
+    subscriber feature (30-day history). Returns ``{start, end, points,
+    refills, alerts}``: points are ``[time, gas %]`` (null where the scale got
+    it wrong), refills the times the cylinder was refilled in the window, and
+    alerts the site's low-gas events over the last 30 days.
+    """
+
+    authentication_classes = [GasGuardJWTAuthentication]
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+        try:
+            device = _owned_sites(request.user).get(pk=pk)
+        except ScaleDevice.DoesNotExist:
+            raise Http404('Site not found.')
+        rng = '30d' if request.query_params.get('range') == '30d' else '7d'
+        if rng == '30d' and not _include_estimate(request.user, device):
+            return Response(
+                {'detail': '30-day history requires a subscription for this site.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        now = timezone.now()
+        start = range_start(rng, now)
+        return Response({
+            'start': start.isoformat(),
+            'end': now.isoformat(),
+            'points': level_series(device, start, now),
+            'refills': [at.isoformat() for at in refill_times(device, start, now)],
+            'alerts': _events([device], now - timedelta(days=ALERT_HISTORY_DAYS)),
+        })
+
+
+class SitesSummaryView(APIView):
+    """GET the dashboard's extras for each of the caller's sites, in one call.
+
+    ``sites``: per site id, a 7-day sparkline (``spark``), the gas used since
+    Monday (``weekKg``) and the last refill in 30 days (``lastRefillAt``).
+    ``alerts``: the most recent low-gas events across their sites (30 days).
+    """
+
+    authentication_classes = [GasGuardJWTAuthentication]
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        now = timezone.now()
+        devices = list(_owned_sites(request.user))
+        week_start = range_start('7d', now)
+        month_start = now - timedelta(days=ALERT_HISTORY_DAYS)
+        sites = {}
+        for device in devices:
+            refills = refill_times(device, month_start, now)
+            sites[str(device.pk)] = {
+                'spark': level_series(device, week_start, now, max_points=60),
+                'weekKg': week_usage(device, now),
+                'lastRefillAt': refills[-1].isoformat() if refills else None,
+            }
+        return Response({'sites': sites, 'alerts': _events(devices, month_start, limit=8)})

@@ -287,3 +287,38 @@ def usage_rate(device, now=None):
     """Average gas used a day over the last ``ESTIMATE_WINDOW_DAYS`` days, kg (None without use)."""
     used = sum(d['kg'] for d in daily_consumption(device, days=ESTIMATE_WINDOW_DAYS, now=now))
     return round(used / ESTIMATE_WINDOW_DAYS, 2) if used > 0 else None
+
+
+# A rise of at least this share of a full cylinder between two readings is a refill.
+REFILL_MIN_SHARE = 0.2
+
+
+def refill_times(device, start, now=None):
+    """
+    When the cylinder was refilled (or swapped) since ``start``: the gas rose by
+    at least ``REFILL_MIN_SHARE`` of a full cylinder between two readings the
+    scale got right. Oldest first.
+    """
+    now = now or timezone.now()
+    full = float(device.full_gas_kg)
+    prev, out = None, []
+    for weight, unit, at in (
+        device.readings.filter(received_at__gte=start, received_at__lte=now)
+        .order_by('received_at')
+        .values_list('weight', 'unit', 'received_at')
+    ):
+        level = gas_from_weight(device, to_kg(weight, unit))
+        if level is None:
+            continue
+        if prev is not None and level[0] - prev >= full * REFILL_MIN_SHARE:
+            out.append(at)
+        prev = level[0]
+    return out
+
+
+def week_usage(device, now=None):
+    """Gas used since Monday (local time), kg."""
+    now = now or timezone.now()
+    days_since_monday = timezone.localdate(now).weekday()
+    series = daily_consumption(device, days=days_since_monday + 1, now=now)
+    return round(sum(d['kg'] for d in series), 2)

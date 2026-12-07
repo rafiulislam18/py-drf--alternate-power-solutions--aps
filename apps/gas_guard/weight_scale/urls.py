@@ -15,7 +15,9 @@ from .views import (
     ScaleDeviceListView,
     SiteConsumptionView,
     SiteDetailView,
+    SiteLevelsView,
     SiteListView,
+    SitesSummaryView,
     WeightReadingIngestView,
     WeightReadingListView,
 )
@@ -33,7 +35,9 @@ urlpatterns = [
         FleetConsumptionView.as_view(),
         name='fleet-consumption',
     ),
+    path('sites/summary/', SitesSummaryView.as_view(), name='sites-summary'),
     path('sites/<int:pk>/', SiteDetailView.as_view(), name='site-detail'),
+    path('sites/<int:pk>/levels/', SiteLevelsView.as_view(), name='site-levels'),
     path(
         'sites/<int:pk>/consumption/',
         SiteConsumptionView.as_view(),
