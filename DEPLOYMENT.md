@@ -210,6 +210,8 @@ The frontend build with the Notifications settings must be deployed first. Notif
 
 **Gas Guard offline time:** a site with no reading for 2 hours shows as Offline (to the client and in Site admin) and gets no low-gas alerts until it reports again. To change it, set `GAS_GUARD_OFFLINE_AFTER_HOURS` in `.env` (hours, default `2`) and restart the services.
 
+**Gas Guard sample sites (local only):** `python manage.py gg_sample_sites --email you@example.com` makes nine sample sites for testing (`--delete` removes them). Never run it on the server: it refuses when `DEBUG` is False unless forced with `--force`, and only ever touches its own `sample-…` sites.
+
 ### 4.6 Scheduled notifications and admin alerts
 
 `migrate` (in the deploy) registers two scheduled jobs. Nothing to do by hand, but `celery-beat` must be restarted after the deploy (it is, in the restart line):
