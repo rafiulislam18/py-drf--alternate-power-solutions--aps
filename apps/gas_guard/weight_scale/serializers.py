@@ -1,3 +1,4 @@
+from django.conf import settings
 from rest_framework import serializers
 
 from .models import ScaleDevice, WeightReading
@@ -127,5 +128,6 @@ class AdminScaleDeviceSerializer(serializers.ModelSerializer):
             'weight_kg': health['weightKg'],
             'gas_kg': health['gasKg'],
             'gas_pct': health['gasPct'],
+            'offline_after_hours': settings.GAS_GUARD_OFFLINE_AFTER_HOURS,
         })
         return data

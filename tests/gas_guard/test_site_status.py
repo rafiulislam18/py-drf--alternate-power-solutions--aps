@@ -172,6 +172,7 @@ def test_admin_site_carries_the_status(site):
     resp = auth_client_for(staff).get(reverse('admin-site-detail', args=[site.pk]))
     assert resp.status_code == 200
     assert (resp.data['status'], resp.data['gas_pct'], resp.data['weight_kg']) == ('offline', None, 19.0)
+    assert resp.data['offline_after_hours'] == 2
 
 
 # ── Alerts ───────────────────────────────────────────────────────────────────

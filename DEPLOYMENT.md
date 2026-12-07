@@ -208,6 +208,8 @@ The frontend build with the Notifications settings must be deployed first. Notif
 
 **Gas Guard:** open `/gas-guard`, sign in, install the Gas Guard app the same way. In Settings → Notifications, turn on and send a test. Real low-gas notifications come from the hourly check: once when a cylinder drops to 30% or below, and once more ("Gas almost empty") at 10% or below.
 
+**Gas Guard offline time:** a site with no reading for 2 hours shows as Offline (to the client and in Site admin) and gets no low-gas alerts until it reports again. To change it, set `GAS_GUARD_OFFLINE_AFTER_HOURS` in `.env` (hours, default `2`) and restart the services.
+
 ### 4.6 Scheduled notifications and admin alerts
 
 `migrate` (in the deploy) registers two scheduled jobs. Nothing to do by hand, but `celery-beat` must be restarted after the deploy (it is, in the restart line):
