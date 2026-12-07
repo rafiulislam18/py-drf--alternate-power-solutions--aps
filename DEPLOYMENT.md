@@ -212,6 +212,8 @@ The frontend build with the Notifications settings must be deployed first. Notif
 
 **Gas Guard sample sites:** local only, never set `GAS_GUARD_ALLOW_SAMPLE_DATA` on the live server. On a developer PC, with `GAS_GUARD_ALLOW_SAMPLE_DATA = 'True'` in `.env`, `python manage.py gg_sample_sites --email you@example.com` makes nine sample sites (`--delete` removes them); it only ever touches its own `sample-…` sites.
 
+**Gas Guard demo accounts (`seed_demo`):** local only, behind the same switch. `python manage.py seed_demo` makes three demo accounts with a known password and their sites; it refuses to run unless `GAS_GUARD_ALLOW_SAMPLE_DATA` is `True`.
+
 ### 4.6 Scheduled notifications and admin alerts
 
 `migrate` (in the deploy) registers two scheduled jobs. Nothing to do by hand, but `celery-beat` must be restarted after the deploy (it is, in the restart line):

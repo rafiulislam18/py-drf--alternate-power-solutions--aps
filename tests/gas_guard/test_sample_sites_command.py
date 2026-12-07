@@ -97,3 +97,21 @@ def test_reset_and_delete_leave_real_sites_alone(owner, real_sites, allowed):
 def test_unknown_email_is_refused(allowed):
     with pytest.raises(CommandError, match='No Gas Guard account'):
         run('--email', 'nobody@example.com')
+
+
+# ── seed_demo sits behind the same switch ────────────────────────────────────
+
+@pytest.mark.parametrize('debug', [True, False])
+def test_seed_demo_refuses_without_the_setting(settings, debug):
+    settings.DEBUG = debug
+    settings.GAS_GUARD_ALLOW_SAMPLE_DATA = False
+    with pytest.raises(CommandError, match='GAS_GUARD_ALLOW_SAMPLE_DATA'):
+        call_command('seed_demo')
+    assert not GasGuardUser.objects.exists()
+    assert not ScaleDevice.objects.exists()
+
+
+def test_seed_demo_runs_with_the_setting(allowed):
+    call_command('seed_demo')
+    assert GasGuardUser.objects.filter(email='admin@gmail.com').exists()
+    assert ScaleDevice.objects.filter(device_id='esp32-paarl-01').exists()

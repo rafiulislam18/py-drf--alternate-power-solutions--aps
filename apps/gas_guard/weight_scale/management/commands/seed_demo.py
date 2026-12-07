@@ -5,6 +5,10 @@ Idempotent: running it again wipes and recreates the demo data, so it can be
 used to reset the demo environment at any time.
 
     python manage.py seed_demo
+
+LOCAL ONLY: it refuses to run unless GAS_GUARD_ALLOW_SAMPLE_DATA is True (.env,
+default False), the same switch as gg_sample_sites. It sets the demo accounts'
+passwords to a known value, so it must never run on the live server.
 """
 
 import random
@@ -12,7 +16,8 @@ from datetime import timedelta
 from decimal import Decimal
 
 from apps.gas_guard.users.models import GasGuardUser
-from django.core.management.base import BaseCommand
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
@@ -65,8 +70,16 @@ READINGS_PER_DAY = 4  # every 6 hours
 class Command(BaseCommand):
     help = 'Seed demo users, scale devices and 30+ days of readings.'
 
-    @transaction.atomic
     def handle(self, *args, **options):
+        if settings.GAS_GUARD_ALLOW_SAMPLE_DATA is not True:
+            raise CommandError(
+                'Refusing to run: GAS_GUARD_ALLOW_SAMPLE_DATA is not True. This command is for '
+                'a developer PC only; never set GAS_GUARD_ALLOW_SAMPLE_DATA on the live server.'
+            )
+        self._seed()
+
+    @transaction.atomic
+    def _seed(self):
         users = {}
         for email, first, last, tier, alerts, notify, is_superuser in DEMO_USERS:
             user, created = User.objects.get_or_create(
