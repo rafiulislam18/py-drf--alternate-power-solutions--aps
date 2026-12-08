@@ -2,7 +2,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from .models import ScaleDevice, WeightReading
-from .services import site_health
+from .services import hours, offline_after, recent_readings, report_interval, site_health
 
 
 class WeightReadingIngestSerializer(serializers.ModelSerializer):
@@ -119,11 +119,16 @@ class AdminScaleDeviceSerializer(serializers.ModelSerializer):
         return latest.received_at.isoformat() if latest else None
 
     @staticmethod
-    def _latest(obj):
-        """The newest reading, fetched once per site."""
-        if not hasattr(obj, '_latest_reading'):
-            obj._latest_reading = obj.readings.first()  # model ordering: newest first
-        return obj._latest_reading
+    def _recent(obj):
+        """The newest readings (newest first), fetched once per site: the latest and the interval."""
+        if not hasattr(obj, '_recent_readings'):
+            obj._recent_readings = recent_readings(obj)
+        return obj._recent_readings
+
+    @classmethod
+    def _latest(cls, obj):
+        recent = cls._recent(obj)
+        return recent[0] if recent else None
 
     def to_representation(self, instance):
         # The site's status, by the same rules as the client dashboard and the
@@ -134,14 +139,18 @@ class AdminScaleDeviceSerializer(serializers.ModelSerializer):
 
         data = super().to_representation(instance)
         latest = self._latest(instance)
-        health = site_health(instance, latest)
+        interval = report_interval(self._recent(instance))
+        health = site_health(instance, latest, interval=interval)
         subs = list(instance.subscriptions.all())  # at most one; prefetched in the list
         data.update({
             'status': health['status'],
             'weight_kg': health['weightKg'],
             'gas_kg': health['gasKg'],
             'gas_pct': health['gasPct'],
-            'offline_after_hours': settings.GAS_GUARD_OFFLINE_AFTER_HOURS,
+            # Per site: how often it usually reports, and so when it counts as offline.
+            'report_interval_hours': hours(interval),
+            'offline_after_hours': hours(offline_after(interval)),
+            'offline_min_hours': settings.GAS_GUARD_OFFLINE_AFTER_HOURS,
             'rssi_dbm': latest.rssi_dbm if latest else None,
             'battery_voltage': (
                 float(latest.battery_voltage)

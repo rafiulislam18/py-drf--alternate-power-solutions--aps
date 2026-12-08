@@ -34,10 +34,14 @@ from apps.gas_guard.alerts.models import LowGasAlertEvent, LowGasAlertState
 from apps.gas_guard.subscription.models import Subscription
 from apps.gas_guard.users.models import GasGuardUser
 from apps.gas_guard.weight_scale.models import ScaleDevice, WeightReading
-from apps.gas_guard.weight_scale.services import site_health
+from apps.gas_guard.weight_scale.services import recent_readings, report_interval, site_health
 
 STEP = timedelta(minutes=15)
 DAYS = 30
+
+# Most sample scales report every 15 minutes; this one saves battery and reports
+# every 2 hours, so it stays online for 4.5 h without a reading (2 × 2 h + 30 min).
+REPORT_EVERY = {'office': timedelta(hours=2)}
 
 # Share of a day's gas used in each hour (meal times).
 HOURLY = {6: .05, 7: .14, 8: .06, 12: .1, 13: .12, 17: .08, 18: .2, 19: .17, 20: .06}
@@ -49,7 +53,7 @@ SITES = [
     ('braai', 'Home – Patio braai', 'Rondebosch, Cape Town', 9, 9, 0.35, 2.2, 0, None, -69, 'none', True, True),
     ('cafe', 'Café – Kitchen', 'Woodstock, Cape Town', 39, 48, 1.7, 4.3, 0, None, -63, 'active', True, False),
     ('flat3', 'Flat 3 – Stove', 'Mowbray, Cape Town', 9, 9, 0.3, 0.63, 0, None, -71, 'cancelled', True, False),
-    ('office', 'Office – Kettle stove', 'Wynberg, Cape Town', 9, 9, 0.2, 5.0, 5, None, -66, 'active', True, False),
+    ('office', 'Office – Kettle stove', 'Wynberg, Cape Town', 9, 9, 0.2, 5.0, 3, None, -66, 'active', True, False),
     ('cottage', 'Guest cottage – Heater', 'Constantia, Cape Town', 14, 19, 0.6, 9.5, 24 * 21, None, -78, 'none', True, False),
     ('bakery', 'Bakery – Oven', 'Bo-Kaap, Cape Town', 39, 48, 2.4, 20.0, 0, 101.3, -64, 'overdue', True, False),
     ('stove2', 'House – 2nd Stove', 'Sea Point, Cape Town', 14, 19, 0.4, 6.0, 24 * 21, -7.7, -70, 'none', True, False),
@@ -78,16 +82,18 @@ def _usage(t, per_day, weekend_only, rng):
     return per_day * share / 4 * rng.uniform(0.6, 1.4)
 
 
-def _readings(device, tare, full, per_day, gas_now, start, end, rssi, weekend, rng):
+def _readings(device, tare, full, per_day, gas_now, start, end, rssi, weekend, rng, every=STEP):
     """Walk back from the last reading to ``start``, adding the gas used; where
-    that would overfill the cylinder, a refill happened."""
+    that would overfill the cylinder, a refill happened. A reading every
+    ``every`` (the gas is still worked out per 15 minutes)."""
     t, gas, rows = end, gas_now, []
     while t >= start:
-        rows.append(WeightReading(
-            device=device, unit='kg', rssi_dbm=rssi + rng.randint(-2, 2),
-            weight=Decimal(str(round(tare + gas + rng.uniform(-0.002, 0.002), 3))),
-            received_at=t,
-        ))
+        if (end - t) % every == timedelta(0):
+            rows.append(WeightReading(
+                device=device, unit='kg', rssi_dbm=rssi + rng.randint(-2, 2),
+                weight=Decimal(str(round(tare + gas + rng.uniform(-0.002, 0.002), 3))),
+                received_at=t,
+            ))
         gas += _usage(timezone.localtime(t - STEP), per_day, weekend, rng)
         if gas > full * 0.99:
             gas = rng.uniform(0.08, 0.18) * full  # before the refill
@@ -160,7 +166,8 @@ class Command(BaseCommand):
                 tare_kg=Decimal(tare), full_gas_kg=Decimal(full), is_active=active,
             )
             rows = _readings(device, tare, full, per_day, gas_now, now - timedelta(days=DAYS),
-                             now - timedelta(hours=silent_h), rssi, weekend, rng)
+                             now - timedelta(hours=silent_h), rssi, weekend, rng,
+                             REPORT_EVERY.get(key, STEP))
             if bad_weight is not None:
                 # The last day of readings: the scale reports an impossible weight.
                 for r in rows[:96]:
@@ -180,7 +187,8 @@ class Command(BaseCommand):
                 )
 
             # Pre-set the alert latches so the hourly check sends nothing for them.
-            health = site_health(device, device.readings.first(), now)
+            recent = recent_readings(device)
+            health = site_health(device, recent[0] if recent else None, now, interval=report_interval(recent))
             LowGasAlertState.objects.create(
                 device=device,
                 is_active=health['status'] in ('low', 'critical'),

@@ -25,7 +25,8 @@ checks sends only that one. A refill above the low threshold resets both (one
 refill email); a refill that only gets back above the critical threshold
 quietly re-arms that level.
 
-Offline sites (no reading for GAS_GUARD_OFFLINE_AFTER_HOURS) and scale errors
+Offline sites (no reading for twice their usual interval + 30 min, at least
+GAS_GUARD_OFFLINE_AFTER_HOURS; services.offline_after) and scale errors
 (an impossible weight) are skipped and their latches left alone: no alert and
 no refill email is ever sent from old or impossible data (services.site_health).
 """

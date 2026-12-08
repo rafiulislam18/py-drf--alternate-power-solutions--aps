@@ -11,7 +11,7 @@ Monitoring only, and the API leaves it out. Staff see everything.
 Cylinder maths: tare 15 kg, full 48 kg → pct = (total − 15) / 48.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -122,12 +122,15 @@ def test_refills_are_big_rises_between_good_readings(owner):
 
 def test_week_usage_counts_since_monday(owner):
     kitchen = site(owner)
-    now = timezone.now()
-    since_monday = timezone.localdate(now).weekday()
-    read(kitchen, 45, timedelta(days=since_monday + 2))  # before Monday
-    read(kitchen, 44, timedelta(days=since_monday + 1))  # 1 kg before Monday
-    read(kitchen, 42, timedelta(minutes=30))  # 2 kg this week
-    read(kitchen, 41.5, timedelta(minutes=10))
+    at = lambda day, hour, minute=0: timezone.make_aware(datetime(2026, 12, day, hour, minute))  # noqa: E731
+    now = at(9, 12)  # Wednesday; Monday is the 7th
+    for when, total in [
+        (at(5, 12), 45),  # Saturday
+        (at(7, 0), 44),  # 1 kg used before Monday
+        (at(9, 11, 30), 42),  # 2 kg this week
+        (at(9, 11, 50), 41.5),
+    ]:
+        WeightReading.objects.create(device=kitchen, weight=Decimal(str(total)), unit='kg', received_at=when)
     assert week_usage(kitchen, now) == pytest.approx(2.5)
 
 
@@ -157,7 +160,7 @@ def test_subscribers_get_7_and_30_days(owner):
     assert [p[1] for p in week.data['points']] == [21]
     month = client.get(url, {'range': '30d'})
     assert month.status_code == 200
-    assert len(month.data['points']) == 2
+    assert [p[1] for p in month.data['points']] == [52, None, 21]  # the 20-day silence is a break
 
 
 def test_a_subscription_on_one_site_does_not_unlock_another(owner):

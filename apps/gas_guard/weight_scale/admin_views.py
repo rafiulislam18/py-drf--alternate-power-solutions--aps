@@ -37,6 +37,8 @@ from .services import (
     level_series,
     range_start,
     reading_row,
+    recent_readings,
+    report_interval,
     site_health,
     usage_rate,
 )
@@ -73,8 +75,9 @@ def _site_extras(device):
     today's signal range.
     """
     now = timezone.now()
-    latest = device.readings.first()
-    health = site_health(device, latest, now)
+    recent = recent_readings(device)
+    latest = recent[0] if recent else None
+    health = site_health(device, latest, now, interval=report_interval(recent))
     today = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
     rssi = device.readings.filter(received_at__gte=today, rssi_dbm__isnull=False).aggregate(
         low=Min('rssi_dbm'), high=Max('rssi_dbm'),

@@ -42,9 +42,54 @@ def to_kg(weight, unit):
     return float(Decimal(weight) * _TO_KG[unit])
 
 
-def offline_after():
-    """A site with no reading for this long is offline (GAS_GUARD_OFFLINE_AFTER_HOURS)."""
-    return timedelta(hours=settings.GAS_GUARD_OFFLINE_AFTER_HOURS)
+# Scales report every 15 minutes to every 2 hours (less often saves battery),
+# so "offline" is per site: no reading for twice its usual gap plus some slack,
+# never less than GAS_GUARD_OFFLINE_AFTER_HOURS.
+INTERVAL_GAPS = 20  # the usual gap is the median of the last 20 gaps
+MIN_INTERVAL_GAPS = 5  # fewer readings than this (a new site): use the minimum
+OFFLINE_SLACK = timedelta(minutes=30)
+
+
+def recent_readings(device):
+    """The site's newest readings, newest first: enough to work out its interval."""
+    return list(device.readings.all()[:INTERVAL_GAPS + 1])
+
+
+def report_interval(readings):
+    """
+    How often the site usually reports: the median gap between ``readings``
+    (newest first, as ``recent_readings`` returns them), or None with fewer than
+    ``MIN_INTERVAL_GAPS`` gaps. The median ignores the odd long gap (an outage)
+    or quick double reading.
+    """
+    times = [r.received_at for r in readings[:INTERVAL_GAPS + 1]]
+    gaps = sorted(newer - older for newer, older in zip(times, times[1:]))
+    if len(gaps) < MIN_INTERVAL_GAPS:
+        return None
+    mid = len(gaps) // 2
+    return gaps[mid] if len(gaps) % 2 else (gaps[mid - 1] + gaps[mid]) / 2
+
+
+def offline_after(interval=None):
+    """
+    A site with no reading for this long is offline: 2 × its usual interval +
+    30 minutes, but never less than GAS_GUARD_OFFLINE_AFTER_HOURS (also used
+    when the interval isn't known yet).
+    """
+    minimum = timedelta(hours=settings.GAS_GUARD_OFFLINE_AFTER_HOURS)
+    if interval is None:
+        return minimum
+    return max(minimum, 2 * interval + OFFLINE_SLACK)
+
+
+def site_offline_after(device):
+    """``offline_after`` for a site, from its recent readings (one query)."""
+    return offline_after(report_interval(recent_readings(device)))
+
+
+def hours(delta):
+    """A timedelta in hours, for the API (None stays None)."""
+    return None if delta is None else round(delta.total_seconds() / 3600, 2)
 
 
 def gas_from_weight(device, weight_kg):
@@ -62,14 +107,15 @@ def gas_from_weight(device, weight_kg):
     return round(gas, 2), (round(gas / full * 100) if full > 0 else 0)
 
 
-def site_health(device, latest, now=None):
+def site_health(device, latest, now=None, *, interval=None):
     """
     A site's status from its latest reading, the same everywhere:
 
     1. Scale error: the reading is more than 0.5 kg under the tare, or more than
        2 kg over a full cylinder. Wins over offline (a stale impossible reading
        is still a scale error).
-    2. Offline: no reading for ``offline_after()`` (or none at all).
+    2. Offline: no reading for ``offline_after(interval)`` (or none at all);
+       ``interval`` is the site's ``report_interval`` (None: the minimum).
     3. Otherwise the gas %: critical at/below the critical threshold (10%), low
        at/below the low one (30%), else ok.
 
@@ -92,7 +138,7 @@ def site_health(device, latest, now=None):
     }
     if level is None:
         health['status'] = SCALE_ERROR
-    elif now - latest.received_at > offline_after():
+    elif now - latest.received_at > offline_after(interval):
         health['status'] = OFFLINE
     else:
         gas, pct = level
@@ -121,8 +167,10 @@ def site_payload(device, *, include_estimate, now=None):
     those, never a level worked out from ``latest`` itself.
     """
     now = now or timezone.now()
-    latest = device.readings.first()  # model ordering puts newest first
-    health = site_health(device, latest, now)
+    recent = recent_readings(device)  # newest first
+    latest = recent[0] if recent else None
+    interval = report_interval(recent)
+    health = site_health(device, latest, now, interval=interval)
 
     if latest is not None:
         latest_data = {
@@ -130,7 +178,7 @@ def site_payload(device, *, include_estimate, now=None):
             'totalKg': round(to_kg(latest.weight, latest.unit), 2),
         }
         connectivity = {
-            'online': now - latest.received_at <= offline_after(),
+            'online': now - latest.received_at <= offline_after(interval),
             'rssiDbm': latest.rssi_dbm,
             'lastSeen': latest.received_at.isoformat(),
         }
@@ -163,7 +211,8 @@ def site_payload(device, *, include_estimate, now=None):
         'gasKg': health['gasKg'],
         'gasPct': health['gasPct'],
         'lastReadingAt': health['lastReadingAt'],
-        'offlineAfterHours': settings.GAS_GUARD_OFFLINE_AFTER_HOURS,
+        'offlineAfterHours': hours(offline_after(interval)),
+        'reportIntervalHours': hours(interval),
     }
 
 
@@ -175,28 +224,15 @@ def daily_consumption(device, days=30, now=None):
     increases are refills and are ignored. Readings the scale got wrong (scale
     errors) are skipped, so an impossible weight never counts as gas used.
     Days without data report 0 so the chart always covers the full window.
+
+    Scales report every 15 minutes to every 2 hours, so a drop is spread
+    evenly over the time between its two readings (split at midnight), and the
+    last reading before the window counts as its start. A drop across a long
+    gap is real use, so it is kept, but spread out rather than landing on the
+    day the scale came back.
     """
     now = now or timezone.now()
-    start = now - timedelta(days=days)
-
-    readings = [
-        (kg, at)
-        for kg, at in (
-            (to_kg(w, u), at)
-            for w, u, at in device.readings.filter(received_at__gte=start)
-            .order_by('received_at')
-            .values_list('weight', 'unit', 'received_at')
-        )
-        if gas_from_weight(device, kg) is not None
-    ]
-
-    per_day = {}
-    for (prev_kg, _), (cur_kg, cur_at) in zip(readings, readings[1:]):
-        drop = prev_kg - cur_kg
-        if drop > 0:
-            day = timezone.localdate(cur_at)
-            per_day[day] = per_day.get(day, 0.0) + drop
-
+    per_day = _use_per_day(device, now - timedelta(days=days), now)
     today = timezone.localdate(now)
     return [
         {
@@ -205,6 +241,47 @@ def daily_consumption(device, days=30, now=None):
         }
         for offset in range(days - 1, -1, -1)
     ]
+
+
+def _use_per_day(device, start, now):
+    """Gas used per local day (unrounded kg) from ``start`` to ``now``; see ``daily_consumption``."""
+    good = lambda rows: [  # noqa: E731 — (kg, at) for the readings the scale got right
+        (kg, at)
+        for kg, at in ((to_kg(w, u), at) for w, u, at in rows)
+        if gas_from_weight(device, kg) is not None
+    ]
+    fields = ('weight', 'unit', 'received_at')
+    before = good(
+        device.readings.filter(received_at__lt=start).order_by('-received_at').values_list(*fields)[:5]
+    )[:1]
+    readings = before + good(
+        device.readings.filter(received_at__gte=start, received_at__lte=now)
+        .order_by('received_at')
+        .values_list(*fields)
+    )
+
+    per_day = {}
+    for (prev_kg, prev_at), (cur_kg, cur_at) in zip(readings, readings[1:]):
+        drop = prev_kg - cur_kg
+        if drop > 0:
+            _spread(per_day, drop, prev_at, cur_at, start)
+    return per_day
+
+
+def _spread(per_day, kg, since, until, start):
+    """Add ``kg`` used between ``since`` and ``until`` to ``per_day``, per local day, from ``start`` on."""
+    span = (until - since).total_seconds()
+    if span <= 0:
+        per_day[timezone.localdate(until)] = per_day.get(timezone.localdate(until), 0.0) + kg
+        return
+    t = max(since, start)  # the share before the window is left out
+    while t < until:
+        local = timezone.localtime(t)
+        next_midnight = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = min(until, next_midnight)
+        day = local.date()
+        per_day[day] = per_day.get(day, 0.0) + kg * (end - t).total_seconds() / span
+        t = end
 
 
 def fleet_daily_consumption(devices, days=30, now=None):
@@ -263,8 +340,11 @@ def level_series(device, start, now=None, max_points=400):
     """
     The gas % over time for the level chart: ``[[iso time, pct or None], …]``,
     oldest first, from the current cylinder profile. A scale error is None (a
-    gap in the line). Thinned to about ``max_points`` by keeping every n-th
-    reading plus the latest, so steps and refills stay visible.
+    gap in the line), and so is a time with no readings for longer than the
+    site's offline window (``site_offline_after``): an outage is a break, never
+    a slope drawn across it. Thinned to about ``max_points`` by keeping every
+    n-th reading plus the latest (and every break), so steps and refills stay
+    visible.
     """
     now = now or timezone.now()
     rows = list(
@@ -272,12 +352,15 @@ def level_series(device, start, now=None, max_points=400):
         .order_by('received_at')
         .values_list('weight', 'unit', 'received_at')
     )
+    window = site_offline_after(device)
     step = max(1, -(-len(rows) // max_points))  # ceil
-    picked = rows[::step]
-    if rows and picked[-1] is not rows[-1]:
-        picked.append(rows[-1])
     out = []
-    for weight, unit, at in picked:
+    for i, (weight, unit, at) in enumerate(rows):
+        if i and at - rows[i - 1][2] > window:
+            gap_at = rows[i - 1][2] + (at - rows[i - 1][2]) / 2
+            out.append([gap_at.isoformat(), None])
+        if i % step and i != len(rows) - 1:
+            continue
         level = gas_from_weight(device, to_kg(weight, unit))
         out.append([at.isoformat(), level[1] if level else None])
     return out
@@ -319,6 +402,6 @@ def refill_times(device, start, now=None):
 def week_usage(device, now=None):
     """Gas used since Monday (local time), kg."""
     now = now or timezone.now()
-    days_since_monday = timezone.localdate(now).weekday()
-    series = daily_consumption(device, days=days_since_monday + 1, now=now)
-    return round(sum(d['kg'] for d in series), 2)
+    monday = timezone.localdate(now) - timedelta(days=timezone.localdate(now).weekday())
+    per_day = _use_per_day(device, now - timedelta(days=8), now)
+    return round(sum(kg for day, kg in per_day.items() if day >= monday), 2)

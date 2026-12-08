@@ -116,7 +116,8 @@ def test_levels_endpoint(staff, site):
     read(site, 40, timedelta(days=3))
     data = staff.get(reverse('admin-site-levels', args=[site.pk]), {'range': '24h'}).data
     assert [p[1] for p in data['points']] == [21]
-    assert len(staff.get(reverse('admin-site-levels', args=[site.pk]), {'range': '7d'}).data['points']) == 2
+    week = staff.get(reverse('admin-site-levels', args=[site.pk]), {'range': '7d'}).data['points']
+    assert [p[1] for p in week] == [52, None, 21]  # the 3-day silence is a break, not a slope
 
 
 # ── Usage ────────────────────────────────────────────────────────────────────
