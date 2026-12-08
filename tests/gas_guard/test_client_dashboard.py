@@ -1,8 +1,12 @@
 """
 Tests for the client dashboard refresh: the alert history the hourly check
 keeps (low / almost empty / refill, and whether the client was told), refill
-detection, gas used this week, a site's level chart (7 days for every owner,
-30 days for subscribers) and the one-call dashboard summary.
+detection, gas used this week, a site's level chart and the one-call
+dashboard summary.
+
+Free vs paid: a free (unsubscribed) site gets only its current reading. ANY
+history (level chart, refills, gas used, sparkline, alert history) is
+Monitoring only, and the API leaves it out. Staff see everything.
 
 Cylinder maths: tare 15 kg, full 48 kg → pct = (total − 15) / 48.
 """
@@ -129,24 +133,82 @@ def test_week_usage_counts_since_monday(owner):
 
 # ── A site's level chart ─────────────────────────────────────────────────────
 
-def test_7_days_for_every_owner_30_days_for_subscribers(owner):
+def test_free_site_has_no_level_chart_at_all(owner):
     kitchen = site(owner)
     read(kitchen, 40, timedelta(days=20))
     read(kitchen, 25, timedelta(hours=1))
     client = auth_client_for(owner)
     url = reverse('site-levels', args=[kitchen.pk])
+    for rng in ('7d', '30d', None):
+        res = client.get(url, {'range': rng} if rng else {})
+        assert res.status_code == 403
+        assert 'points' not in res.data and 'refills' not in res.data and 'alerts' not in res.data
+
+
+def test_subscribers_get_7_and_30_days(owner):
+    kitchen = site(owner)
+    read(kitchen, 40, timedelta(days=20))
+    read(kitchen, 25, timedelta(hours=1))
+    Subscription.objects.create(user=owner, device=kitchen, is_active=True)
+    client = auth_client_for(owner)
+    url = reverse('site-levels', args=[kitchen.pk])
     week = client.get(url, {'range': '7d'})
     assert week.status_code == 200
     assert [p[1] for p in week.data['points']] == [21]
-    assert client.get(url, {'range': '30d'}).status_code == 403
-    Subscription.objects.create(user=owner, device=kitchen, is_active=True)
     month = client.get(url, {'range': '30d'})
     assert month.status_code == 200
     assert len(month.data['points']) == 2
 
 
+def test_a_subscription_on_one_site_does_not_unlock_another(owner):
+    kitchen = site(owner)
+    braai = site(owner, 'dev-2', 'Braai')
+    read(braai, 30, timedelta(hours=1))
+    Subscription.objects.create(user=owner, device=kitchen, is_active=True)
+    client = auth_client_for(owner)
+    assert client.get(reverse('site-levels', args=[braai.pk])).status_code == 403
+    assert client.get(reverse('site-consumption', args=[braai.pk])).status_code == 403
+
+
+def test_a_cancelled_subscription_locks_the_history_again(owner):
+    kitchen = site(owner)
+    read(kitchen, 30, timedelta(hours=1))
+    Subscription.objects.create(user=owner, device=kitchen, is_active=False)
+    assert auth_client_for(owner).get(reverse('site-levels', args=[kitchen.pk])).status_code == 403
+
+
+def test_free_site_payload_is_the_current_reading_only(owner):
+    kitchen = site(owner)
+    read(kitchen, 40, timedelta(days=3))
+    read(kitchen, 35, timedelta(hours=1))
+    data = auth_client_for(owner).get(reverse('site-detail', args=[kitchen.pk])).data
+    assert (data['gasPct'], data['status'], data['estDaysLeft']) == (42, 'ok', None)
+    assert data['lastReadingAt'] is not None
+    for key in ('spark', 'points', 'refills', 'weekKg', 'lastRefillAt', 'alerts'):
+        assert key not in data
+
+
+def test_staff_see_history_for_every_site(owner):
+    kitchen = site(owner)  # nobody pays for it
+    read(kitchen, 20, timedelta(days=3))
+    read(kitchen, 62, timedelta(days=2))
+    LowGasAlertEvent.objects.create(device=kitchen, kind='low', pct=29, owner_notified=False,
+                                    created_at=timezone.now() - timedelta(days=4))
+    admin = user('admin@example.com')
+    admin.is_staff = True
+    admin.save()
+    client = auth_client_for(admin)
+    levels = client.get(reverse('site-levels', args=[kitchen.pk]), {'range': '30d'})
+    assert levels.status_code == 200 and len(levels.data['refills']) == 1
+    summary = client.get(reverse('sites-summary')).data
+    assert str(kitchen.pk) in summary['sites']
+    assert [a['kind'] for a in summary['alerts']] == ['low']
+    assert client.get(reverse('admin-site-levels', args=[kitchen.pk])).status_code == 200
+
+
 def test_levels_carry_refills_and_alerts(owner):
     kitchen = site(owner)
+    Subscription.objects.create(user=owner, device=kitchen, is_active=True)
     read(kitchen, 20, timedelta(days=3))
     read(kitchen, 62, timedelta(days=2))
     LowGasAlertEvent.objects.create(device=kitchen, kind='low', pct=29, owner_notified=False,
@@ -170,6 +232,7 @@ def test_summary_covers_my_live_sites_and_recent_alerts(owner):
     theirs = site(user('other@example.com'), 'dev-3', 'Theirs')
     for d in (kitchen, off, theirs):
         read(d, 40, timedelta(hours=1))
+        Subscription.objects.create(user=d.owner, device=d, is_active=True)
     now = timezone.now()
     LowGasAlertEvent.objects.create(device=kitchen, kind='low', pct=30, owner_notified=True,
                                     created_at=now - timedelta(days=2))
@@ -183,3 +246,30 @@ def test_summary_covers_my_live_sites_and_recent_alerts(owner):
     assert list(data['sites']) == [str(kitchen.pk)]
     assert data['sites'][str(kitchen.pk)]['spark'][0][1] == 52
     assert [(a['kind'], a['siteName']) for a in data['alerts']] == [('critical', 'Kitchen'), ('low', 'Kitchen')]
+
+
+def test_summary_leaves_out_free_sites(owner):
+    kitchen = site(owner)
+    braai = site(owner, 'dev-2', 'Braai')  # free
+    Subscription.objects.create(user=owner, device=kitchen, is_active=True)
+    for d in (kitchen, braai):
+        read(d, 45, timedelta(days=2))
+        read(d, 40, timedelta(hours=1))
+    now = timezone.now()
+    LowGasAlertEvent.objects.create(device=kitchen, kind='low', pct=30, owner_notified=True,
+                                    created_at=now - timedelta(days=1))
+    LowGasAlertEvent.objects.create(device=braai, kind='low', pct=29, owner_notified=False,
+                                    created_at=now - timedelta(hours=5))
+    LowGasAlertEvent.objects.create(device=braai, kind='refill', pct=99, owner_notified=False,
+                                    created_at=now - timedelta(hours=4))
+    data = auth_client_for(owner).get(reverse('sites-summary')).data
+    assert list(data['sites']) == [str(kitchen.pk)]  # no spark, week use or refill for the braai
+    assert [a['siteName'] for a in data['alerts']] == ['Kitchen']
+
+
+def test_summary_with_no_subscriptions_is_empty(owner):
+    kitchen = site(owner)
+    read(kitchen, 40, timedelta(hours=1))
+    LowGasAlertEvent.objects.create(device=kitchen, kind='low', pct=30, owner_notified=False,
+                                    created_at=timezone.now() - timedelta(days=1))
+    assert auth_client_for(owner).get(reverse('sites-summary')).data == {'sites': {}, 'alerts': []}

@@ -149,9 +149,15 @@ def _subscribed_device_ids(user):
     )
 
 
-def _include_estimate(user, device, subscribed_ids=None):
+def _monitored(user, device, subscribed_ids=None):
     """
-    Remaining-days estimates are a per-site subscriber feature.
+    Whether this user gets THIS site's Monitoring (paid) data.
+
+    Free sites get only the current reading (level, kg left, status, last
+    reading). Everything else is Monitoring: days left, and ANY history: the
+    level chart, refills, gas used, the sparkline and the alert history. The
+    API leaves it out for a free site rather than the page hiding it. Staff
+    see everything for every site.
 
     Pass ``subscribed_ids`` when checking several sites at once to avoid a query
     per site.
@@ -174,9 +180,7 @@ class SiteListView(APIView):
         sites = [
             site_payload(
                 device,
-                include_estimate=_include_estimate(
-                    request.user, device, subscribed_ids
-                ),
+                include_estimate=_monitored(request.user, device, subscribed_ids),
             )
             for device in _owned_sites(request.user)
         ]
@@ -197,9 +201,7 @@ class SiteDetailView(APIView):
         except ScaleDevice.DoesNotExist:
             raise Http404('Site not found.')
         return Response(
-            site_payload(
-                device, include_estimate=_include_estimate(request.user, device)
-            )
+            site_payload(device, include_estimate=_monitored(request.user, device))
         )
 
 
@@ -219,7 +221,7 @@ class SiteConsumptionView(APIView):
         except ScaleDevice.DoesNotExist:
             raise Http404('Site not found.')
         # Gated on THIS site's subscription, not the account's.
-        if not _include_estimate(request.user, device):
+        if not _monitored(request.user, device):
             return Response(
                 {'detail': 'Consumption history requires a subscription for this site.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -282,10 +284,9 @@ def _events(devices, since, limit=None):
 
 
 class SiteLevelsView(APIView):
-    """GET one site's gas level chart.
+    """GET one site's gas level chart (Monitoring only: 403 for a free site).
 
-    ``?range=7d`` (default) for anyone who owns the site; ``?range=30d`` is the
-    subscriber feature (30-day history). Returns ``{start, end, points,
+    ``?range=7d`` (default) or ``?range=30d``. Returns ``{start, end, points,
     refills, alerts}``: points are ``[time, gas %]`` (null where the scale got
     it wrong), refills the times the cylinder was refilled in the window, and
     alerts the site's low-gas events over the last 30 days.
@@ -300,12 +301,12 @@ class SiteLevelsView(APIView):
             device = _owned_sites(request.user).get(pk=pk)
         except ScaleDevice.DoesNotExist:
             raise Http404('Site not found.')
-        rng = '30d' if request.query_params.get('range') == '30d' else '7d'
-        if rng == '30d' and not _include_estimate(request.user, device):
+        if not _monitored(request.user, device):
             return Response(
-                {'detail': '30-day history requires a subscription for this site.'},
+                {'detail': 'Usage history requires a subscription for this site.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        rng = '30d' if request.query_params.get('range') == '30d' else '7d'
         now = timezone.now()
         start = range_start(rng, now)
         return Response({
@@ -318,11 +319,12 @@ class SiteLevelsView(APIView):
 
 
 class SitesSummaryView(APIView):
-    """GET the dashboard's extras for each of the caller's sites, in one call.
+    """GET the dashboard's extras for the caller's Monitoring sites, in one call.
 
     ``sites``: per site id, a 7-day sparkline (``spark``), the gas used since
     Monday (``weekKg``) and the last refill in 30 days (``lastRefillAt``).
-    ``alerts``: the most recent low-gas events across their sites (30 days).
+    ``alerts``: the most recent low-gas events across those sites (30 days).
+    Free sites are left out of both: their history is a Monitoring feature.
     """
 
     authentication_classes = [GasGuardJWTAuthentication]
@@ -331,7 +333,11 @@ class SitesSummaryView(APIView):
 
     def get(self, request):
         now = timezone.now()
-        devices = list(_owned_sites(request.user))
+        subscribed_ids = _subscribed_device_ids(request.user)
+        devices = [
+            device for device in _owned_sites(request.user)
+            if _monitored(request.user, device, subscribed_ids)
+        ]
         week_start = range_start('7d', now)
         month_start = now - timedelta(days=ALERT_HISTORY_DAYS)
         sites = {}
